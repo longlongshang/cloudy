@@ -239,7 +239,7 @@ func (a *app) settingsNowPlayingPage(k *settingsKit) {
 			})
 		})
 	})
-	k.group("光效", func() {
+	k.group("效果", func() {
 		k.row("微光", "当前歌词、进度条与音量带一层柔光", func() {
 			effect("np-light", "播放页微光", &s.NpLight)
 		})
@@ -247,15 +247,17 @@ func (a *app) settingsNowPlayingPage(k *settingsKit) {
 		k.row("进度条烟雾", "进度条化作拖着烟雾的光点", func() {
 			effect("smoke", "进度条烟雾特效", &s.Smoke)
 		})
+		k.row("空闲时隐藏控件", "鼠标静止 3 秒后只留封面、歌名、进度和播放键", func() {
+			k.toggle("np-calm", "播放页空闲时隐藏控件", &s.NpCalm, false, nil)
+		})
 	})
-	k.foot("微光给当前歌词、进度条和音量加一层柔光；进度条烟雾让进度条拖着一个发光的光点。")
 	k.group("歌词", func() {
 		k.row("歌词排版", "滚动，或当前句居中、上下沿圆弧排开的透视", func() {
 			i := 0
 			if s.LyricPerspective {
 				i = 1
 			}
-			if a.segmented(c.Key("lyric-layout"), &i, "滚动", "透视") {
+			if k.pick("lyric-layout", "歌词排版", &i, "滚动", "透视") {
 				s.LyricPerspective = i == 1
 				a.changed()
 			}
@@ -282,20 +284,14 @@ func (a *app) settingsNowPlayingPage(k *settingsKit) {
 			})
 		})
 	})
-	k.foot("透视让当前句居中，上下的歌词沿圆弧排开。把鼠标移到播放页上，也能直接调字号。")
-	k.group("行为", func() {
-		k.row("空闲时隐藏控件", "鼠标静止 3 秒后只留封面、歌名、进度和播放键", func() {
-			k.toggle("np-calm", "播放页空闲时隐藏控件", &s.NpCalm, false, nil)
-		})
-	})
-	k.foot("鼠标静止 3 秒后，只留封面、歌名、进度和播放键。")
 }
 
 func (a *app) settingsLyricsPage(k *settingsKit) {
 	s := &a.settings
 	k.group("歌词内容", func() {
-		k.row("歌词翻译", "播放栏的翻译按钮也能切换", func() {
-			k.toggle("lyric-trans", "歌词翻译", &s.LyricTrans, false, nil)
+		k.row("原文下方", "意译是翻译，音译是日语、韩语等的读音；播放页歌词上方和播放栏的翻译按钮也能切换", func() {
+			under := a.lyricUnder()
+			a.segmentedControl(k.c.Key("lyric-under"), &under, lyricUnderLabels, true, a.setLyricUnder)
 		})
 		k.row("逐字高亮", "唱到哪个字亮到哪个字；关闭后整行一起亮起", func() {
 			words := !s.NpWholeLines
@@ -316,9 +312,6 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 			quiet := !s.HotAll
 			k.toggle("hot-quiet", "仅在间奏时显示热评", &quiet, false, func() { s.HotAll = !quiet })
 		})
-	})
-	k.foot("逐字高亮关闭后整行一起亮起。网易云只有逐行歌词时，可以从 AMLL 歌词库或酷狗找逐字歌词。热评模式把歌词换成这首歌的热门评论。")
-	k.group("律动歌词", func() {
 		k.row("高清动态文字", "提升流光、云阶歌词放大和旋转时的清晰度，可能略微增加资源占用", func() {
 			k.toggle("stage-hires", "高清动态文字", &s.StageHiRes, false, nil)
 		})
@@ -367,7 +360,6 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 			})
 		}
 	})
-	k.foot("桌面歌词浮在其他窗口之上；锁定后鼠标会穿过它，不挡住下面的内容。")
 }
 
 // The materials the window is made of, as presets of the five switches
@@ -385,7 +377,7 @@ func (s *settings) material() int {
 	switch {
 	case s.GlobalGlass:
 		return materialGlass
-	case s.SidebarGlass && s.MainGlass && s.LiquidGlass && s.GlassPanels:
+	case s.SidebarGlass && s.MainGlass && s.LiquidGlass && s.GlassPanels && !s.MenuPlain && !s.DialogPlain && !s.AnalysisPlain:
 		return materialCover
 	case !s.SidebarGlass && !s.MainGlass && !s.LiquidGlass && !s.GlassPanels:
 		return materialFlat
@@ -448,8 +440,10 @@ func (a *app) materialGroup(k *settingsKit) {
 				return
 			case materialFlat:
 				s.GlobalGlass, s.SidebarGlass, s.MainGlass, s.LiquidGlass, s.GlassPanels = false, false, false, false, false
+				s.MenuPlain, s.DialogPlain, s.AnalysisPlain = false, false, false
 			case materialCover:
 				s.GlobalGlass, s.SidebarGlass, s.MainGlass, s.LiquidGlass, s.GlassPanels = false, true, true, true, true
+				s.MenuPlain, s.DialogPlain, s.AnalysisPlain = false, false, false
 				a.leavePowerSaver()
 				if a.chosenAccent() != "" {
 					a.toast = "已改用封面色背景，所选主题色将不再显示"
@@ -499,37 +493,95 @@ func (a *app) materialGroup(k *settingsKit) {
 			k.sub("主界面封面色背景", "", true, func() {
 				part("main-glass", "主界面封面色背景", &s.MainGlass, coverOn(&s.MainGlass))
 			})
-			k.sub("玻璃播放栏", "悬浮在页面上的玻璃胶囊", true, func() {
-				part("liquid-glass", "玻璃播放栏", &s.LiquidGlass, a.leavePowerSaver)
+			k.sub("圆角悬浮播放栏", "播放栏浮在页面上，四角圆润；关闭后贴着窗口底边", true, func() {
+				floats := !s.BarDocked
+				k.toggle("bar-floats", "圆角悬浮播放栏", &floats, false, func() { s.BarDocked = !floats })
 			})
-			k.sub("界面玻璃", "菜单、弹窗和设置面板使用玻璃材质", true, func() {
-				part("glass-panels", "界面玻璃", &s.GlassPanels, a.leavePowerSaver)
-			})
-			// Each place glazed in liquid glass, which bends at its rim and
-			// thickens over what is busy, or in frosted.
-			glassKind := func(key string, scene glassScene, frost func(bool)) {
-				i := 0
-				if s.frosted(scene) {
-					i = 1
+			// Each place is plain (默认), in liquid glass, which bends at its
+			// rim and thickens over what is busy, or in frosted. 玻璃播放栏 and
+			// 界面玻璃 were switches of their own up to 1.3.10.
+			leaveGlobal := func() {
+				if !s.GlobalGlass {
+					return
 				}
-				if a.segmented(c.Key(key), &i, "液态玻璃", "毛玻璃") {
-					frost(i == 1)
+				// Each place keeps the glass the global glass gave it.
+				s.MenuLiquid, s.DialogLiquid = new(!s.frosted(sceneMenu)), new(!s.frosted(sceneDialog))
+				s.GlobalGlass, s.SidebarGlass, s.MainGlass, s.LiquidGlass, s.GlassPanels = false, true, true, true, true
+				s.MenuPlain, s.DialogPlain, s.AnalysisPlain = false, false, false
+				a.toast = "已关闭全局液态玻璃"
+			}
+			glassKind := func(key, label string, scene glassScene, glazed bool, pick func(i int)) {
+				i := 0
+				if glazed {
+					i = 1
+					if s.frosted(scene) {
+						i = 2
+					}
+				}
+				if k.pick(key, label, &i, "默认", "液态玻璃", "毛玻璃") {
+					if i == 0 {
+						leaveGlobal()
+					}
+					pick(i)
+					if i > 0 {
+						a.leavePowerSaver()
+					}
 					a.changed()
 				}
 			}
-			k.sub("播放栏玻璃", "液态玻璃边缘折射、随背景调整浓淡；毛玻璃更朦胧", s.playerGlass(), func() {
-				glassKind("bar-glass-kind", sceneBar, func(f bool) { s.BarFrost = f })
+			paneKind := func(scene glassScene, liquid func(bool)) func(int) {
+				return func(i int) {
+					plain := s.plainOf(scene)
+					if i == 0 {
+						*plain = true
+						s.tidyPanes()
+						return
+					}
+					if !s.GlassPanels {
+						// The others stay as they were: plain.
+						s.GlassPanels = true
+						s.MenuPlain, s.DialogPlain, s.AnalysisPlain = true, true, true
+					}
+					*plain = false
+					liquid(i == 1)
+				}
+			}
+			placeGlazed := func(scene glassScene) bool {
+				return s.GlobalGlass || s.GlassPanels && !*s.plainOf(scene)
+			}
+			k.sub("播放栏玻璃", "液态玻璃边缘折射、随背景调整浓淡；毛玻璃更朦胧", true, func() {
+				glassKind("bar-glass-kind", "播放栏玻璃", sceneBar, s.GlobalGlass || s.LiquidGlass, func(i int) {
+					s.LiquidGlass = i > 0
+					if i > 0 {
+						s.BarFrost = i == 2
+					}
+				})
 			})
-			k.sub("菜单与浮层玻璃", "菜单、下拉列表、提示和托盘菜单", s.panelGlass(), func() {
-				glassKind("menu-glass-kind", sceneMenu, func(f bool) { s.MenuLiquid = new(!f) })
+			k.sub("菜单与浮层玻璃", "菜单、下拉列表、提示和托盘菜单", true, func() {
+				glassKind("menu-glass-kind", "菜单与浮层玻璃", sceneMenu, placeGlazed(sceneMenu), paneKind(sceneMenu, func(l bool) { s.MenuLiquid = new(l) }))
 			})
-			k.sub("对话框与设置玻璃", "对话框、设置和私信面板", s.panelGlass(), func() {
-				glassKind("dialog-glass-kind", sceneDialog, func(f bool) { s.DialogLiquid = new(!f) })
+			k.sub("对话框与设置玻璃", "对话框、设置和私信面板", true, func() {
+				glassKind("dialog-glass-kind", "对话框与设置玻璃", sceneDialog, placeGlazed(sceneDialog), paneKind(sceneDialog, func(l bool) { s.DialogLiquid = new(l) }))
 			})
-			k.sub("分析页卡片玻璃", "播放页「分析」里的两张卡片", s.panelGlass(), func() {
-				glassKind("analysis-glass-kind", sceneAnalysis, func(f bool) { s.AnalysisFrost = f })
+			k.sub("分析页卡片玻璃", "播放页「分析」里的两张卡片", true, func() {
+				glassKind("analysis-glass-kind", "分析页卡片玻璃", sceneAnalysis, placeGlazed(sceneAnalysis), paneKind(sceneAnalysis, func(l bool) { s.AnalysisFrost = !l }))
 			})
-			refractive := s.playerGlass() && !s.BarFrost || s.panelGlass() && (!s.frosted(sceneMenu) || !s.frosted(sceneDialog) || !s.AnalysisFrost)
+			// Where Windows's transparency effects are off, the glass chosen
+			// above is solid: said, with the way to keep it (#69).
+			if a.sysOpaque || s.IgnoreSystemTransparency || k.searching {
+				k.sub("无视系统透明效果设置", "Windows 关闭了透明效果时，玻璃会改用不透明底色；打开后仍按上面的设置显示玻璃", true, func() {
+					k.toggle("ignore-system-transparency", "无视系统透明效果设置", &s.IgnoreSystemTransparency, false, nil)
+				})
+			}
+			refractive := s.playerGlass() && !s.BarFrost
+			for _, scene := range []glassScene{sceneMenu, sceneDialog, sceneAnalysis} {
+				refractive = refractive || s.glassIn(scene) && !s.frosted(scene)
+			}
+			k.block("玻璃预览 玻璃透明度 折射强度", func() {
+				if refractive {
+					a.glassPreview(c)
+				}
+			})
 			k.sub("玻璃透明度", "浅色和深色模式各自记住", refractive, func() {
 				clear := &s.GlassClear
 				if a.pal.dark {
@@ -550,6 +602,9 @@ func (a *app) materialGroup(k *settingsKit) {
 		} else {
 			drawer(c, "material-parts", open, parts)
 		}
+		k.row("封面上的顶部遮罩", "在有封面的页面顶部铺一层淡淡的底色，让右上角的最小化、关闭按钮看得更清楚", func() {
+			k.toggle("top-veil", "封面上的顶部遮罩", &s.TopVeil, false, nil)
+		})
 		k.row("省电模式", "一键关闭玻璃、封面旋转、微光和动态背景；再关一次恢复原样", func() {
 			on := s.PowerSaver
 			if settingSwitch(c.Key("power-saver"), &on).Label("省电模式").Changed() {
@@ -557,7 +612,6 @@ func (a *app) materialGroup(k *settingsKit) {
 			}
 		})
 	})
-	k.foot("省电模式会一键关闭玻璃、封面旋转、微光和动态背景；再关一次恢复原样。")
 }
 
 func (a *app) settingsAppearancePage(k *settingsKit) {
@@ -573,7 +627,7 @@ func (a *app) settingsAppearancePage(k *settingsKit) {
 					i = k
 				}
 			}
-			if a.segmented(c.Key("motion"), &i, "完整", "精简", "关闭") {
+			if k.pick("motion", "界面动画", &i, "完整", "精简", "关闭") {
 				s.Motion = modes[i]
 				a.changed()
 			}
@@ -589,7 +643,6 @@ func (a *app) settingsAppearancePage(k *settingsKit) {
 			k.toggle("bar-spin", "播放栏封面旋转", &s.BarSpin, false, a.leavePowerSaver)
 		})
 	})
-	k.foot("精简时界面动画只保留淡入淡出。封面旋转是播放栏里的封面像黑胶一样转动。")
 	k.group("文字", func() {
 		k.row("界面缩放", "也可以按 Ctrl 加 + 或 - 调整，Ctrl 加 0 恢复", func() {
 			labels, values := scaleChoices(80, 200)
@@ -609,22 +662,26 @@ func (a *app) settingsHomePage(k *settingsKit) {
 	s := &a.settings
 	a.deckSettings(k)
 	k.group("侧边栏", func() {
+		a.sideSettings(k)
 		k.rowOf(settingRow{label: "侧边栏大小", desc: "歌单、专辑的封面和文字大小",
 			tip: "拖动侧边栏右边缘可以调整宽度，双击边缘恢复"}, func() {
 			labels := make([]string, len(sidebarSizes))
-			for i, sz := range sidebarSizes {
-				labels[i] = sz.label
+			i := 0
+			for j, sz := range sidebarSizes {
+				labels[j] = sz.label
+				if sz.id == s.SidebarSize {
+					i = j
+				}
 			}
-			k.choose("sidebar-size", "侧边栏大小", a.sidebarSizeLabel(), labels, func(i int) {
+			if k.pick("sidebar-size", "侧边栏大小", &i, labels...) {
 				s.SidebarSize = sidebarSizes[i].id
 				a.changed()
-			})
+			}
 		})
 		k.row("列出全部歌单", "关闭时每组只列出前 8 个，其余在「我的主页」里", func() {
 			k.toggle("sidebar-all", "侧边栏列出全部歌单", &s.SidebarAll, false, nil)
 		})
 	})
-	k.foot("关闭「列出全部歌单」时每组只列前 8 个，其余在「我的主页」里。拖动侧边栏右边缘可以调整宽度。")
 }
 
 // opens is a row, label over desc, that opens what is under it, as the

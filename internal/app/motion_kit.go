@@ -39,6 +39,7 @@ type motionKit struct {
 	frame    uint64    // the views built so far, to tell a pane open again from one open all along
 	comments time.Time // when the comments last showed a skeleton, which what comes fades in over
 	fullAt   time.Time // when a segmented control last saw full motion (segmentedControl)
+	segAt    ui.Rect   // the segment chosen last, for what grows out of it (themeReveal)
 	lens     uint64    // the view that last built a lens (liquidLens)
 	pressed  growKeep  // the control clicked last that may open a dialog: a menu's row, a chip, a settings button
 	grows    map[string]*growKeep
@@ -173,6 +174,11 @@ type growSpec struct {
 	guess      float32 // how tall it is before its content has been laid out
 	radius     float32
 	onDark     bool
+	// rest, if set, keeps the content at the bottom of the pane, in a
+	// body this tall, rather than at its top: a pane risen from its
+	// button, whose height eases as its content changes, then moves its
+	// top edge only, its content still.
+	rest float32
 }
 
 // growRect is the pane of s, k of the way from what opened it, and its
@@ -221,7 +227,9 @@ func (a *app) growPane(c *ui.Context, s growSpec, fill func(body ui.Element)) (s
 	shape.Children(func() {
 		shown := accountShown(s.k, s.open)
 		body = ui.Column(c.Key(s.key + "-body")).Absolute().Left(full.X - rect.X).Top(full.Y - rect.Y).Width(full.W)
-		if s.full.H > 0 {
+		if s.full.H > 0 && s.rest > full.H {
+			body.Top(full.Y + full.H - s.rest - rect.Y).Height(s.rest).Justify(ui.End)
+		} else if s.full.H > 0 {
 			body.Height(full.H)
 		}
 		if shown < 1 {
@@ -233,6 +241,13 @@ func (a *app) growPane(c *ui.Context, s growSpec, fill func(body ui.Element)) (s
 		fill(body)
 		if b := body.LayoutBounds(); b.H > 0 {
 			g.h, g.ready = b.H, true
+			if s.full.H > 0 && s.rest > full.H {
+				// Resting on its bottom, the body is as tall as rest, not
+				// the pane: the pane is as tall as it was asked to be. A
+				// risen menu took the window's height for its own and grew
+				// out of a box down to the window's bottom (1.3.12).
+				g.h = full.H
+			}
 		}
 		if !s.open {
 			// Going, it takes the presses that would reach its rows,

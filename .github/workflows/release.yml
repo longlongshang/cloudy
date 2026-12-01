@@ -72,14 +72,40 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          # Small updates from the last three releases, and from the newest
+          # preview.
+          MYGO_UPDATER_DELTA_FEEDS: >-
+            https://github.com/${{ github.repository }}/releases/latest/download/update-{target}.json
+            https://github.com/${{ github.repository }}/releases/download/preview/update-{target}.json
         run: go tool mygo build -platform "${{ matrix.platform }}" -upload
       # The release holds the two installers and what installed apps update
-      # from (the manifests and archives): the install script and its
-      # checksums aren't offered, and mygo.json asks for no deltas.
+      # from (the manifests, the archives and the deltas): the install script
+      # and its checksums aren't offered.
       - name: Leave out the install script
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           for name in install.ps1 SHA256SUMS; do
             gh release delete-asset "$GITHUB_REF_NAME" "$name" --repo "$GITHUB_REPOSITORY" --yes || true
+          done
+      # Installers are named Cloudy-<version>-<arch>-<os>...: GitHub lists a
+      # release's files by name, ignoring case, and the architecture first
+      # (amd64, arm64) puts all six installers over the update archives
+      # (cloudy-<version>-darwin-...), whose names install.sh relies on. The
+      # same in release-linux.yml and release-macos*.yml.
+      - name: Name the installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for arch in amd64 arm64; do
+            from="cloudy-setup-${version}-${arch}.exe"
+            to="Cloudy-${version}-${arch}-windows-setup.exe"
+            url="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets \
+              -q ".assets[] | select(.name == \"$from\") | .apiUrl")"
+            test -n "$url"
+            # Run again, the installer was uploaded anew under its old name.
+            gh release delete-asset "$GITHUB_REF_NAME" "$to" --repo "$GITHUB_REPOSITORY" --yes || true
+            gh api -X PATCH "$url" -f name="$to" > /dev/null
           done

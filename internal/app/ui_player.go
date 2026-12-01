@@ -470,35 +470,6 @@ func (a *app) toggleMute() {
 	a.keepVolume()
 }
 
-// volumeSlider is a slim slider with the speaker before it, which mutes.
-func (a *app) volumeSlider(c *ui.Context, color, track ui.Color, width float32) {
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-		a.muteButton(c, color)
-		s := ui.SliderBase(c.Key("volume"), &a.volume, 0, 1).Width(width).Height(16).FocusRing(false).Label("音量")
-		if s.Changed() {
-			a.pl.SetVolume(a.volume)
-			a.keepVolume()
-		}
-		hot := s.Hovered() || s.Pressed()
-		thick := float32(4)
-		if hot {
-			thick = 5
-		}
-		thick = s.AnimateTo("thick", thick, ui.Snappy)
-		v := float32(a.volume)
-		lamp := a.settings.NpLight
-		s.Draw(func(p *ui.Painter, r ui.Rect) {
-			y := r.Y + (r.H-thick)/2
-			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, track, thick/2)
-			filled := ui.Rect{X: r.X, Y: y, W: max(thick, r.W*v), H: thick}
-			if lamp {
-				drawBarGlow(p, filled, y+thick/2, a.glowColor, a.glowGain())
-			}
-			p.Fill(filled, color, thick/2)
-		})
-	})
-}
-
 // transport is the row of controls: the play mode, previous, play, next.
 func (a *app) transport(c *ui.Context, color, dim, on ui.Color, size float32) {
 	a.transportRow(c, color, dim, on, size, false)
@@ -586,13 +557,18 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 		a.picked = pickedUp{}
 	}
 	liquid := a.settings.playerGlass()
-	a.barScrub.lens = liquid
+	// Floating is the bar's shape, glass its material: a capsule may be
+	// plain, where glass is off or the desktop asks for opaque (#69).
+	floats := a.settings.barFloats()
+	a.barScrub.lens = liquid && floats
 	// Glass shows anything through: what is on it keeps its contrast by
 	// being stronger than over the plain page.
 	muted, faint, track, cover := p.muted, p.faint, p.press, float32(8)
 	glassH := float32(playerBarHeight - glassBarFoot)
 	if liquid {
 		muted, faint, track = p.text.Alpha(0.84), p.text.Alpha(0.74), p.text.Alpha(0.22)
+	}
+	if floats {
 		cover = glassH/2 - glassBarInset - 8
 	} else {
 		// Over the foot of the page: while content is under it, its edge
@@ -610,7 +586,7 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 	// grow). The title gets its own share before progress takes the rest.
 	ww, _ := c.Size()
 	available := ww - a.sideWidth(ww) - 40
-	if liquid {
+	if floats {
 		available = ww - a.sideWidth(ww) - 2*glassBarSide - glassBarInset - 20
 	}
 	compact := available < 840
@@ -646,10 +622,14 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 	}
 	bar := ui.Row(c).Absolute().Gap(gap).AlignItems(ui.Center)
 	a.barBox = bar.LayoutBounds()
-	if liquid {
+	if floats {
 		bar.Left(glassBarSide).Right(glassBarSide).Bottom(glassBarFoot).Height(glassH).Padding(0, 20, 0, glassBarInset).
-			Radius(glassH/2).Shadow(0, 6, 24, -6, ui.RGBA(0, 0, 0, 0.3)).
-			Material(a.barMaterial(p.dark))
+			Radius(glassH/2).Shadow(0, 6, 24, -6, ui.RGBA(0, 0, 0, 0.3))
+		if liquid {
+			bar.Material(a.barMaterial(p.dark))
+		} else {
+			a.plainPane(bar, false)
+		}
 	} else {
 		bar.Left(0).Right(0).Bottom(0).Height(playerBarHeight).PaddingX(20)
 	}

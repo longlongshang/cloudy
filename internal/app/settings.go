@@ -52,6 +52,10 @@ type settings struct {
 	GlobalGlass  bool `json:"globalGlass,omitempty"`
 	SidebarGlass bool `json:"sidebarGlass"`
 	MainGlass    bool `json:"mainGlass"`
+	// TopVeil keeps a veil of the scroll edge over the top of a page with a
+	// cover at rest, for the window's own buttons to read over the cover's
+	// colors (#35, PR #40 by mengzi0771). Off, the top shows the cover clear.
+	TopVeil bool `json:"topVeil,omitempty"`
 	// NpLight gives the line sung, the progress bar and the volume a faint
 	// glow in Now Playing (ui_light.go). As for LiquidGlass, off is kept too.
 	NpLight bool `json:"npLight"`
@@ -79,6 +83,23 @@ type settings struct {
 	MenuLiquid    *bool `json:"menuLiquid,omitempty"`
 	DialogLiquid  *bool `json:"dialogLiquid,omitempty"`
 	AnalysisFrost bool  `json:"analysisFrost,omitempty"`
+	// MenuPlain, DialogPlain and AnalysisPlain leave one place of the
+	// panes' glass (GlassPanels) plain: each place is 默认, 液态玻璃 or 毛玻璃
+	// on its own since 1.3.11, where one switch (界面玻璃) took all three.
+	MenuPlain     bool `json:"menuPlain,omitempty"`
+	DialogPlain   bool `json:"dialogPlain,omitempty"`
+	AnalysisPlain bool `json:"analysisPlain,omitempty"`
+	// BarDocked lays the player bar along the foot of the window, square,
+	// rather than floating as a round capsule (by default), whatever its
+	// material: glass, or plain where there is none (#69).
+	BarDocked bool `json:"barDocked,omitempty"`
+	// IgnoreSystemTransparency keeps the app's own glass while Windows's
+	// transparency effects are off: the app draws it itself, and some turn
+	// those off for the taskbar's look, not to keep apps opaque (#69).
+	IgnoreSystemTransparency bool `json:"ignoreSystemTransparency,omitempty"`
+	// GlassPreviewBg is the picture the glass preview lies over, by its
+	// label in glassBackdrops: "" for the first.
+	GlassPreviewBg string `json:"glassPreviewBg,omitempty"`
 	// Motion is how much the app moves: full, lite or off.
 	Motion string `json:"motion,omitempty"`
 	// IgnoreSystemMotion keeps the app moving while the desktop asks for
@@ -101,6 +122,10 @@ type settings struct {
 	// then its mirrors, "github" for GitHub alone, or the prefix of one of
 	// updateMirrors for that mirror alone.
 	UpdateSource string `json:"updateSource,omitempty"`
+	// UpdateChannel is where updates come from, empty for the releases or
+	// channelPreview; ChannelAsked is set once the listener was asked.
+	UpdateChannel string `json:"updateChannel,omitempty"`
+	ChannelAsked  bool   `json:"channelAsked,omitempty"`
 	// LastVersion is the version that last ran, which tells the first
 	// launch after an update; UpdateNotes are the notes of the update the
 	// app installed, said at that launch. CoverNoticed is set once the
@@ -189,6 +214,9 @@ type settings struct {
 	// TaskbarProgress shows how far the song has played on the window's
 	// taskbar button.
 	TaskbarProgress bool `json:"taskbarProgress,omitempty"`
+	// MediaCover is how large a cover the system's media controls get:
+	// 0 or 600 standard, 1080, or -1 the cover as NetEase keeps it.
+	MediaCover int `json:"mediaCover,omitempty"`
 	// MiniX and MiniY are where the mini window was left.
 	MiniX int `json:"miniX,omitempty"`
 	MiniY int `json:"miniY,omitempty"`
@@ -221,6 +249,10 @@ type settings struct {
 	// over CrossfadeSec seconds (0 for 3).
 	Crossfade    bool `json:"crossfade,omitempty"`
 	CrossfadeSec int  `json:"crossfadeSec,omitempty"`
+	// ClickAdds plays a song clicked in a list after the one playing, the
+	// queue left as it was, instead of the list becoming the queue. Search
+	// always adds, whatever this says.
+	ClickAdds bool `json:"clickAdds,omitempty"`
 	// HotComments shows a song's hot comments in its quiet parts, in
 	// place of the lyrics (quietComment): the listener turns it on.
 	HotComments bool `json:"hotComments"`
@@ -253,16 +285,42 @@ type settings struct {
 	// CacheFolder is the folder the songs played are kept in, in a folder of
 	// their own; empty for the app's cache directory.
 	CacheFolder string `json:"cacheFolder,omitempty"`
+	// OtherCacheMB is how many megabytes the pictures kept on disk may
+	// take, the covers and avatars (art_disk.go), apart from the songs'.
+	OtherCacheMB int `json:"otherCacheMB"`
+	// SideOrder is the order of the sidebar's entries and groups, by
+	// sideItem id; SideHidden those it does not show, and SideFolded the
+	// groups that start folded (side_custom.go).
+	SideOrder  []string `json:"sideOrder,omitempty"`
+	SideHidden []string `json:"sideHidden,omitempty"`
+	SideFolded []string `json:"sideFolded,omitempty"`
 	// LocalFolders are the folders of the listener's own music, which the
 	// 本地音乐 page lists and watches.
 	LocalFolders []string `json:"localFolders,omitempty"`
 	// SearchHistory keeps submitted keywords, most recent first.
 	SearchHistory []string `json:"searchHistory,omitempty"`
+	// RecognizeMic has songs recognized (听歌识曲) from the microphone rather
+	// than from what the computer plays.
+	RecognizeMic bool `json:"recognizeMic,omitempty"`
 	// LyricTrans shows the translation under each line of lyrics. Off is
 	// kept too.
 	LyricTrans bool `json:"lyricTrans"`
+	// LyricRoman shows over each line how it reads in Latin letters (音译),
+	// as the desktop lyrics do (DeskRoman), for the lyrics that have it.
+	LyricRoman bool `json:"lyricRoman,omitempty"`
 	// DownloadQuality is the level songs download at; empty for Quality.
 	DownloadQuality string `json:"downloadQuality,omitempty"`
+	// DownloadDirs and DownloadName lay downloads out in DownloadFolder:
+	// the folders a song goes in, and its file's name, templates of
+	// download.Layout (#83). Empty, in the folder itself, as
+	// "{artist} - {title}".
+	DownloadDirs string `json:"downloadDirs,omitempty"`
+	DownloadName string `json:"downloadName,omitempty"`
+	// PreferLocal plays a NetEase song from a file of the local music
+	// folders or the download folder of the same title and artist, as long
+	// within 2 s, rather than from the network (#84). Off by default: a
+	// file of the same name may be another take.
+	PreferLocal bool `json:"preferLocal,omitempty"`
 	// StartHidden opens the app to the tray, its window hidden, when it
 	// starts as the listener logs in.
 	StartHidden bool `json:"startHidden,omitempty"`
@@ -274,6 +332,9 @@ type settings struct {
 	// OutputDevice is the endpoint ID of the output music plays through;
 	// empty for the system's default, which it follows.
 	OutputDevice string `json:"outputDevice,omitempty"`
+	// Exclusive has music play through the output alone, at each track's
+	// rate (WASAPI's exclusive mode), on Windows.
+	Exclusive bool `json:"exclusive,omitempty"`
 	// SidebarWidth is how wide the listener dragged the sidebar, 0 for its
 	// own width; SidebarSize how large its rows are: "", large or huge.
 	SidebarWidth int    `json:"sidebarWidth,omitempty"`
@@ -308,14 +369,58 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true}
+	return settings{UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true}
 }
 
 func (s settings) playerGlass() bool {
 	return !s.PowerSaver && !s.opaque && (s.GlobalGlass || s.LiquidGlass)
 }
+
+// panelGlass reports whether any place of the panes is glass.
 func (s settings) panelGlass() bool {
 	return !s.PowerSaver && !s.opaque && (s.GlobalGlass || s.GlassPanels)
+}
+
+// glassIn reports whether a place of the panes (menus, dialogs, the
+// analysis cards) is glass: the panes' glass, unless that place is plain.
+func (s settings) glassIn(scene glassScene) bool {
+	if !s.panelGlass() {
+		return false
+	}
+	if s.GlobalGlass {
+		return true
+	}
+	switch scene {
+	case sceneDialog:
+		return !s.DialogPlain
+	case sceneAnalysis:
+		return !s.AnalysisPlain
+	}
+	return !s.MenuPlain
+}
+
+// barFloats reports whether the player bar floats as a capsule: by default,
+// glass or not (#69), unless docked.
+func (s settings) barFloats() bool { return !s.BarDocked }
+
+// plainOf reports where a place of the panes is kept plain.
+func (s *settings) plainOf(scene glassScene) *bool {
+	switch scene {
+	case sceneDialog:
+		return &s.DialogPlain
+	case sceneAnalysis:
+		return &s.AnalysisPlain
+	}
+	return &s.MenuPlain
+}
+
+// tidyPanes keeps the panes' glass in one form: all three places plain is
+// the panes' glass off, as presets and the power saver read it.
+func (s *settings) tidyPanes() {
+	if s.MenuPlain && s.DialogPlain && s.AnalysisPlain {
+		s.GlassPanels = false
+		s.MenuPlain, s.DialogPlain, s.AnalysisPlain = false, false, false
+	}
 }
 func (s settings) sidebarGlass() bool { return !s.PowerSaver && (s.GlobalGlass || s.SidebarGlass) }
 func (s settings) mainGlass() bool    { return !s.PowerSaver && (s.GlobalGlass || s.MainGlass) }
@@ -520,6 +625,7 @@ var qualityLevels = []struct{ level, label string }{
 	{"exhigh", "极高（320k）"},
 	{"lossless", "无损（FLAC）"},
 	{"hires", "Hi-Res"},
+	{"jymaster", "超清母带"},
 }
 
 // cacheLimits are the sizes the song cache may take, in megabytes.

@@ -270,19 +270,9 @@ func (a *app) pageMotion(page ui.Element) {
 			in.Y = 10
 		}
 	}
-	page.Transition(ui.ElementTransition{Animation: &motionPage, Enter: in})
-}
-
-// paneMotion grows a pane from its transform origin, what opened it.
-func (a *app) paneMotion(panel ui.Element) {
-	if a.motion == motionOff {
-		return
-	}
-	scale := float32(0.86)
-	if a.motion == motionLite {
-		scale = 1
-	}
-	panel.Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Scale: scale}, Exit: &ui.Motion{Scale: 0.97}})
+	// Its size follows the window and the comments' drawer at once: eased
+	// again, the page ran behind the drawer it makes room for.
+	page.Transition(ui.ElementTransition{Animation: &motionPage, Colors: true, Enter: in})
 }
 
 // scalingBody holds what is in a dialog's panel. While the panel grows in,

@@ -27,6 +27,7 @@ type downloadState struct {
 	pathDraft string // the folder path being typed in the settings
 	view      queueWindow
 	deletion  downloadDelete
+	confirm   downloadConfirm
 	// The folder being read: scanning is the scan's number while it runs,
 	// scanGen the last begun; scanned says how far it has read.
 	scanning, scanGen int
@@ -71,7 +72,14 @@ type shortcutState struct {
 
 // settingsView is the state of the settings panel, apart from the settings.
 type settingsView struct {
-	open   bool
+	// confirming is the key of the action that takes something away
+	// asking again since confirmAt (settingsKit.confirm).
+	confirming string
+	confirmAt  time.Time
+	open       bool
+	// drawn is whether the pane was drawn last frame, its exit included:
+	// its switches keep the cover's color until it is gone (#97).
+	drawn  bool
 	tab    settingsCategory
 	scroll [settingsCategoryCount]ui.ScrollState
 	// query is what is searched in the settings, searchBox its field, and
@@ -86,4 +94,5 @@ type settingsView struct {
 	materialOpen bool                   // the parts of the material show, to set each
 	thumbs       map[string]*sceneThumb // the backdrops' pictures on their cards
 	preview      npPreview              // Now Playing in small, at the head of its page
+	glassPv      npPreview              // the glass in small, over the two sliders that set it
 }

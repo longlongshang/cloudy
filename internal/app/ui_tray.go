@@ -24,13 +24,14 @@ const (
 
 // trayGlass reports whether the tray menu is glass: it follows 界面玻璃 (or
 // global glass), as the app's own menus do.
-var trayGlass = func(a *app) bool { return a.settings.panelGlass() }
+var trayGlass = func(a *app) bool { return a.settings.glassIn(sceneMenu) }
 
 // The platform's parts, replaced in tests: where the icon right-clicked is,
 // and a copy of the screen under the menu for its glass.
 var (
 	trayHost          = trayHostAtCursor
 	trayCaptureBehind = captureBehind
+	trayPlace         = trayPlaceAtCursor
 )
 
 // trayPopupPos places the outer flyout window (including its trayPopupMargin
@@ -61,6 +62,16 @@ func trayPopupPos(click mygo.Point, win, mon mygo.Rectangle) mygo.Point {
 
 	return mygo.Point{X: winX, Y: winY}
 }
+
+// trayLocal turns a click at (cx, cy) pixels into a monitor of w×h pixels at
+// dpi into DIPs with the monitor at the origin, for trayPopupPos.
+func trayLocal(cx, cy, w, h int32, dpi int) (mygo.Point, mygo.Rectangle) {
+	d := func(v int32) int { return (int(v)*96 + dpi/2) / dpi }
+	return mygo.Point{X: d(cx), Y: d(cy)}, mygo.Rectangle{Width: d(w), Height: d(h)}
+}
+
+// trayPx turns DIPs back into pixels at dpi.
+func trayPx(v, dpi int) int { return (v*dpi + 48) / 96 }
 
 func trayPopupOrigin(click, pos mygo.Point) ui.Point {
 	cardW := float32(trayPopupWidth - 2*trayPopupMargin)
@@ -138,7 +149,13 @@ func (a *app) toggleTrayPopup() {
 		}
 	})
 	a.trayPopup = w
-	if hasClick {
+	var hwnd uintptr
+	if h, ok := w.(interface{ NativeHandle() uintptr }); ok {
+		hwnd = h.NativeHandle()
+	}
+	if origin, ok := trayPlace(hwnd); ok {
+		a.trayPopupOrigin = origin
+	} else if hasClick {
 		if p, ok := w.(interface {
 			Bounds() mygo.Rectangle
 			SetPosition(x, y int)
@@ -152,10 +169,6 @@ func (a *app) toggleTrayPopup() {
 		}
 	}
 	w.Show()
-	var hwnd uintptr
-	if h, ok := w.(interface{ NativeHandle() uintptr }); ok {
-		hwnd = h.NativeHandle()
-	}
 	if crop != nil {
 		if img := crop(hwnd); img != nil {
 			a.trayBackdrop = ui.NewBitmap(img)
@@ -237,7 +250,7 @@ func (a *app) trayCommands() [][]trayCommand {
 			{icon: playIcon, label: playLabel, disabled: tr == nil, run: a.pl.TogglePlay},
 			{icon: iconPrev, label: "上一首", disabled: tr == nil, run: a.pl.Prev},
 			{icon: iconNext, label: "下一首", disabled: tr == nil, run: a.pl.Next},
-			{icon: heart, label: likeLabel, disabled: tr == nil || tr.LocalPath != "", run: a.likeCurrent},
+			{icon: heart, label: likeLabel, disabled: tr == nil || heartless(tr), run: a.likeCurrent},
 		},
 		{
 			{icon: iconLyrics, label: "桌面歌词", status: lyricsState, run: a.toggleDeskLyrics},
@@ -269,7 +282,7 @@ func (a *app) trayPopupView(c *ui.Context) {
 		inset := func(e ui.Element) ui.Element {
 			return e.Absolute().Top(trayPopupMargin).Left(trayPopupMargin).Right(trayPopupMargin).Bottom(trayPopupMargin)
 		}
-		// Match paneMotion's enter curve and scale using Jump+AnimateTo: a brand-new
+		// Match the panes' enter curve and scale using Jump+AnimateTo: a brand-new
 		// flyout window has no prior-frame parent, so ElementTransition.Enter does
 		// not run on frame 1.
 		sheet := inset(ui.Box(c.Key("tray-sheet")))
