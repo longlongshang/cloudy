@@ -6,12 +6,15 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"github.com/nya-owo/cloudy/internal/audio"
+	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/testmusic"
 )
 
 // Global glass takes effect only after confirmation, and can be turned off
@@ -22,7 +25,7 @@ func TestGlobalGlassRequiresConfirmation(t *testing.T) {
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	a.settingsView.open, a.settingsView.tab = true, settingsAppearance
 	a.settingsView.materialOpen = true
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := ui.NewTester(a.view, 1000, 1200)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	click := func(label string) {
@@ -105,14 +108,14 @@ func TestSettingsCategoryNavigation(t *testing.T) {
 	}
 	choose("播放", settingsPlayback)
 	choose("关于", settingsAbout)
-	// 更新 is at the foot of the page, under 交流与反馈.
+	// How it updates is under the version.
 	scrollAbout := func(dy float32) {
 		pane, _ := tt.Find("关于设置项")
 		tt.Scroll(pane.X+40, pane.Y+pane.H/2, 0, dy)
 		tt.Advance(time.Second)
 		tt.Frame()
 	}
-	scrollAbout(2000)
+	scrollAbout(200)
 	toggle("自动安装更新", "后台发现新版本时直接装好，下次打开软件时生效；手动检查仍会先问你")
 	if !a.settings.UpdateInstall {
 		t.Fatal("the update preference did not change")
@@ -134,32 +137,106 @@ func TestSettingsCategoryNavigation(t *testing.T) {
 	}
 }
 
-// With NM_FRAMES set, saves each settings category at regular and compact sizes.
+// With NM_FRAMES set, saves each settings category in both themes, at the
+// widest and the narrowest the pane is, whole; NM_PAGE keeps to one of them.
 func TestSettingsCategoryFrames(t *testing.T) {
 	dir := os.Getenv("NM_FRAMES")
 	if dir == "" {
 		t.Skip()
 	}
-	for _, size := range []struct{ w, h int }{{1180, 780}, {880, 580}} {
-		for category := settingsAccount; category < settingsCategoryCount; category++ {
-			a := newTestApp()
-			a.settings = defaultSettings()
-			a.settingsView.open, a.updates = true, true
-			a.settingsView.tab = category
-			a.profile = &netease.Profile{UserID: 1, Nickname: "试听者"}
-			tt := ui.NewTester(a.view, size.w, size.h)
-			tt.SetDark(true)
-			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	save := func(name string, category settingsCategory, dark bool, w, h int, set func(a *app)) {
+		if only := os.Getenv("NM_PAGE"); only != "" && !strings.Contains(name, only) {
+			return
+		}
+		a := newTestApp()
+		a.settings = defaultSettings()
+		a.settingsView.open, a.updates = true, true
+		a.settingsView.tab = category
+		a.profile = &music.Account{ID: "1", Name: "试听者"}
+		a.art.disk = &artDisk{}
+		a.cacheUsed, a.otherUsed = 1331<<20, 164<<20
+		if set != nil {
+			set(a)
+		}
+		tt := ui.NewTester(a.view, w, h)
+		tt.SetDark(dark)
+		tt.SetScale(1.5)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		for range 4 {
 			tt.Frame()
-			name := fmt.Sprintf("settings-%d-%d.png", int(size.w), category)
-			f, err := os.Create(filepath.Join(dir, name))
-			if err != nil {
-				t.Fatal(err)
+			tt.Advance(time.Second)
+		}
+		tt.Frame()
+		theme := "light"
+		if dark {
+			theme = "dark"
+		}
+		f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%s-%s-%d.png", name, theme, w)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dark := range []bool{true, false} {
+		for _, w := range []int{1000, 880} {
+			for category := settingsAccount; category < settingsCategoryCount; category++ {
+				save(settingsCategories[category].label, category, dark, w, 1300, nil)
 			}
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
+			for n := soundNormalize; n <= soundOutput; n++ {
+				save(fmt.Sprint("播放-", n), settingsPlayback, dark, w, 1300, func(a *app) {
+					a.settingsView.sound, a.settings.Effects.On = n, true
+					a.settings.setTransition(transitionSmart)
+					a.settings.EffectsPreset, a.settings.Effects.Bands = customPreset, [10]float64{-2, -2, -1, 1, 3, 4, 3.5, 1.5, 0, -1}
+					a.outputList = outputList{at: time.Now().Add(time.Hour), outs: []audio.Output{
+						{ID: "a", Name: "扬声器（Realtek(R) Audio）", Default: true}, {ID: "b", Name: "耳机（USB DAC）"}}}
+				})
 			}
-			f.Close()
+			save("歌词-1", settingsLyrics, dark, w, 1300, func(a *app) {
+				a.settingsView.lyricPlace, a.settings.DeskLyrics, a.settings.TaskbarLyrics = lyricsDesk, true, true
+			})
+			save("歌词-2", settingsLyrics, dark, w, 1300, func(a *app) {
+				a.settings.DeskLyrics, a.settings.DeskVertical, a.settings.DeskStyle, a.settings.LyricPerspective = true, true, "outline", true
+			})
+			save("歌词-3", settingsLyrics, dark, w, 1000, func(a *app) { a.settings.LyricPerspective, a.settings.LyricTilt = true, 1 })
+			save("歌词-4", settingsLyrics, dark, w, 1000, func(a *app) { a.settings.LyricPerspective = true })
+			save("播放页-1", settingsNowPlaying, dark, w, 1300, func(a *app) {
+				a.settings.Fog, a.settings.FogStyle, a.settings.Smoke, a.settings.NpCalm = true, "aurora", true, true
+			})
+			save("外观-1", settingsAppearance, dark, w, 1300, func(a *app) { a.settings.GlobalGlass = true })
+			save("外观-2", settingsAppearance, dark, w, 1300, func(a *app) {
+				s := &a.settings
+				s.SidebarGlass, s.MainGlass, s.LiquidGlass, s.GlassPanels, s.BarDocked, s.UIZoom = false, false, false, false, true, 1.3
+			})
+			save("首页与侧栏-1", settingsHome, dark, w, 1300, func(a *app) { a.homePart = partDeck })
+			save("首页与侧栏-2", settingsHome, dark, w, 1300, func(a *app) { a.homePart, a.settings.SidebarSize = partSections, "huge" })
+			t.Run("sources", func(t *testing.T) {
+				freshStates(t)
+				withSources(t)
+				sources.Set(&accountStandIn{Source: testmusic.Source{ID: accountSource()}})
+				sourcesIn := func(a *app) {
+					for _, m := range []string{`{"id":"kuwo","name":"酷我","version":"0.1.0"}`, `{"id":"qq","name":"QQ 音乐","version":"1.0.0","settings":[{"key":"q","label":"默认请求音质","type":"select","options":[{"label":"高","value":"h"}]}]}`, matchPlugin, `{"id":"demo","name":"功能演示","version":"1.0.0","permissions":{"network":["api.example.com"]}}`, `{"id":"long","name":"名字很长很长的一个音源","version":"2.10.0"}`} {
+						p := loadPlugin(t, a, m, matchScript+accountScript)
+						answered(a, p, nil)
+					}
+					sourceStates.Store(&map[string]string{"words": "matching", "demo": "off"})
+				}
+				save("插件-1", settingsPlugins, dark, w, 1000, func(a *app) { sourcesIn(a); a.pluginUI.detail = "qq" })
+				save("插件-3", settingsPlugins, dark, w, 1300, func(a *app) {
+					sourcesIn(a)
+					for i := range 6 {
+						loadPlugin(t, a, fmt.Sprintf(`{"id":"more%d","name":"音源 %d","version":"1.0.0"}`, i, i+6), matchScript+accountScript)
+					}
+				})
+				save("插件-2", settingsPlugins, dark, w, 1000, func(a *app) { sourcesIn(a); a.pluginUI.detail = "demo" })
+				save("账号-1", settingsAccount, dark, w, 700, func(a *app) { sourcesIn(a) })
+				save("账号-2", settingsAccount, dark, w, 700, func(a *app) { a.profile = nil })
+			})
+			page := func(a *app) { a.support.page, a.support.fetched = true, true }
+			save("支持页", settingsAbout, dark, w, 1700, page)
+			save("感谢墙", settingsAbout, dark, w, 860, func(a *app) { page(a); a.support.all = true })
 		}
 	}
 }
@@ -185,12 +262,8 @@ func TestSettingsEveryCategory(t *testing.T) {
 		}
 	}
 	for _, label := range []string{"律动效果", "桌面歌词字号", "歌词字号"} {
-		// The desk lyrics' are with the lyrics, the rest with Now Playing.
-		page := "播放页"
-		if label == "桌面歌词字号" {
-			page = "歌词"
-		}
-		if err := tt.Click("设置分类：" + page); err != nil {
+		// The desk lyrics' come with their place, chosen in the picture.
+		if err := tt.Click("设置分类：歌词"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
@@ -306,15 +379,15 @@ func TestScrobbleNotOpen(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.Scrobble = true
-	a.profile = &netease.Profile{UserID: 1, Nickname: "试听者"}
+	a.profile = &music.Account{ID: "1", Name: "试听者"}
 	a.settingsView.open, a.settingsView.tab = true, settingsAccount
 	tt := ui.NewTester(a.view, 1000, 700)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
-	if !tt.HasText("未开放") || !tt.HasText("计入网易云听歌记录") {
+	if !tt.HasText("未开放") || !tt.HasText("计入网易云音乐听歌记录") {
 		t.Fatal("the setting is not shown as not open")
 	}
-	_ = tt.Click("计入网易云听歌记录（未开放）")
+	_ = tt.Click("计入网易云音乐听歌记录（未开放）")
 	tt.Frame()
 	if !a.settings.Scrobble {
 		t.Fatal("clicking the closed switch changed what was kept")

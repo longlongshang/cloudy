@@ -7,8 +7,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/download"
-	"netease-music-mygo/internal/netease"
+	"github.com/nya-owo/cloudy/internal/download"
+	"github.com/nya-owo/cloudy/internal/music"
 )
 
 // The app's state, grouped by what it is for.
@@ -19,7 +19,7 @@ type downloadState struct {
 	items     []download.Item
 	loaded    bool
 	err       string
-	queue     jobQueue[netease.Track, songKey]
+	queue     jobQueue[music.Track, songKey]
 	fixed     bool   // the downloads without tags were looked at
 	artDir    string // where covers found in the folder are kept
 	index     string // where the index of downloaded songs is kept
@@ -32,13 +32,13 @@ type downloadState struct {
 	// scanGen the last begun; scanned says how far it has read.
 	scanning, scanGen int
 	scanned           *scanCount
-	// files is the file of each song in items, by its ID, for the player,
+	// files is the file of each song in items, by the song, for the player,
 	// which reads it off the window's goroutine; noteDownloads keeps it.
-	files atomic.Value // map[int64]string
+	files atomic.Value // map[music.Ref]string
 	// rev counts the changes to items; tracks are they as the player
 	// queues them, made once for tracksRev, not each frame.
 	rev, tracksRev int
-	tracks         []netease.Track
+	tracks         []music.Track
 }
 
 // scanCount is how many of how many songs a scan has read, as it reads.
@@ -102,4 +102,8 @@ type settingsView struct {
 	preview      npPreview              // Now Playing in small, at the head of its page
 	viewTop      float32                // the top of the page's view, as last laid out
 	glassPv      npPreview              // the glass in small, over the two sliders that set it
+	sound        soundNode              // what 播放 sets of the sound's way
+	soundSource  int                    // the source whose quality shows there
+	lyricPlace   lyricPlace             // whose lyrics 歌词 sets
+	desk         deskAt                 // where Cloudy is on the desktop 系统 draws
 }

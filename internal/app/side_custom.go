@@ -128,7 +128,7 @@ func (a *app) sideReorder(shown []string) {
 	order := a.settings.sideOrder()
 	k := 0
 	for i, id := range order {
-		if a.settings.sideOn(id) && k < len(shown) {
+		if a.sideAvailable(id) && a.settings.sideOn(id) && k < len(shown) {
 			order[i] = shown[k]
 			k++
 		}
@@ -143,12 +143,15 @@ func (a *app) sideReorder(shown []string) {
 func (a *app) sideList(c *ui.Context) {
 	searched := false
 	search := func() {
-		if !searched && a.searched.query != "" {
+		if !searched && a.searched.query != "" && installedSource(a.searched.searchSource()) {
 			a.navItem(c, iconSearch, "搜索结果", a.searched)
 		}
 		searched = true
 	}
 	for _, id := range a.settings.sideOrder() {
+		if !a.sideAvailable(id) {
+			continue
+		}
 		if !a.settings.sideOn(id) {
 			continue
 		}
@@ -172,7 +175,7 @@ func (a *app) sideList(c *ui.Context) {
 		case "recent":
 			a.navItem(c, it.icon, it.label, route{page: pageRecent})
 		case "cloud":
-			if a.profile != nil {
+			if a.profile != nil && accountExtensions().Cloud != nil {
 				a.navItem(c, it.icon, it.label, route{page: pageCloud})
 			}
 		case "mine":
@@ -225,7 +228,7 @@ func (a *app) sideMenu(label string) [][]menuAction {
 // editSidebar opens the settings where the sidebar's contents are, their
 // list open.
 func (a *app) editSidebar() {
-	a.sideDrawer = true
+	a.sideDrawer, a.homePart = true, partSide
 	a.openSettingsAt(settingsHome)
 }
 
@@ -233,6 +236,9 @@ func (a *app) editSidebar() {
 func (a *app) sideSummary() string {
 	var hidden []string
 	for _, id := range a.settings.sideOrder() {
+		if !a.sideAvailable(id) {
+			continue
+		}
 		if !a.settings.sideOn(id) {
 			it, _ := sideItemOf(id)
 			hidden = append(hidden, it.label)
@@ -278,6 +284,9 @@ func (a *app) sideManager(c *ui.Context, ink paneInk) {
 	s := &a.settings
 	var shown, hidden []string
 	for _, id := range s.sideOrder() {
+		if !a.sideAvailable(id) {
+			continue
+		}
 		if s.sideOn(id) {
 			shown = append(shown, id)
 		} else {
@@ -289,19 +298,12 @@ func (a *app) sideManager(c *ui.Context, ink paneInk) {
 	}
 	words := func(it sideItem) {
 		ui.Icon(c, it.icon).Size(16, 16).TextColor(ink.muted).Shrink(0)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, it.label).FontSize(13.5).FontWeight(600).TextColor(ink.text).SingleLine()
-			desc := "入口"
-			switch {
-			case it.fixed:
-				desc = "入口 · 始终显示"
-			case it.group:
-				desc = "歌单分组"
-			}
-			ui.Text(c, desc).FontSize(12).TextColor(ink.muted).SingleLine()
-		})
+		ui.Text(c, it.label).FontSize(14).TextColor(ink.text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		if it.fixed {
+			ui.Text(c, "始终显示").FontSize(12).TextColor(ink.muted).Shrink(0).Margin(0, 6, 0, 0)
+		}
 	}
-	const rowH, rowGap = float32(52), float32(6)
+	const rowH, rowGap = float32(42), float32(4)
 	const step = rowH + rowGap
 	d := &a.sideSort
 	if d.dragging && !slices.Contains(shown, d.id) {

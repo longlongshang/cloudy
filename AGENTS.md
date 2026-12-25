@@ -3,9 +3,10 @@
 ## Code map
 
 - `main.go` starts `internal/app`. The UI is MyGo, an immediate-mode GPU framework: every frame is built again from the app's state.
-- `internal/netease`: the NetEase Cloud Music API (eapi encryption, login, playlists, song URLs, cloud drive). Pure Go but for `auth.go` (the keyring) and `eapi.go` (the device ID).
+- `internal/music`: what Cloudy knows of music whichever source it came from (Track, Ref{Source, ID}, Stream, Lyrics…), what a source does (`source.go`) and Cloudy's extensions (`ext.go`); `docs/plugins.md` is the contract plugins follow. Cloudy has no source of its own: `internal/plugin` runs source plugins, NetEase's being the official one (nya-owo/cloudy-netease).
 - `internal/lyrics`: parsing LRC and word-by-word lyrics, merging translations. `internal/local`: reading audio files' tags. `internal/download`: downloading a song with its tags, cover and lyrics.
 - `internal/player`: playback, the queue, streaming and the cache, fades, loudness, the system's media controls.
+- `internal/audio`: the mixer and the system's audio outputs, exclusive ones too, that `internal/player` plays through. It was MyGo's `audio` package (its own MIT license is beside it) and is changed here, not in the framework.
 - `internal/speech`: podcast captions, through sherpa-onnx loaded with purego. The C structs in `sherpa.go` mirror sherpa-onnx's layout: keep fields even when they look unused.
 - `internal/app`: everything else, in one package around the `app` struct (`app.go`). Files are named for what they do; `ui_*.go` build views:
   - Pages: `ui_pages.go` routes; `ui_discovery.go`, `ui_daily.go`, `ui_style_daily.go`, `ui_playlist.go`, `ui_album.go`, `ui_artist.go`, `ui_user.go`, `ui_mine.go`, `ui_search.go`, `ui_podcast.go`, `ui_radio.go`, `ui_recent.go`, `ui_cloud.go`, `ui_downloads.go`.
@@ -68,16 +69,18 @@ Read `docs/ui.md` before changing how anything looks or moves: colors, panes and
 The settings follow one design (decided 2026-11-28, revised the same day; mockup "Cloudy 设置页重设计方案"). Keep new settings to it rather than adding another look:
 
 - **A row is its name and one control**, 48 px high (`plainRow`). Nothing grey under the name and nothing under the cards: what a setting does is its `desc`, shown as the pointer rests on the name and while searching. Only a caution (`warn`) shows under it. How things stand ("已用 76 MB", "已加入", how long 定时关闭 has left) is the row's value, at its end (`stateRow`). There is no group footnote and no line under a page's title: what a group would have said goes in its rows' `desc`. No ⓘ: a `tip` joins the name's tooltip.
+- **One picture a page, and calm rows** (decided 2026-12-21): a page opens with one card (`k.lead`, corner 20) holding a picture of what the page sets, which shows the choices as they are and is where its main ones are made: the way of the sound (播放), the places the lyrics show (歌词), a keyboard (快捷键), a small window (外观). What is chosen in it is set right under it, on a bar a tone apart (`barFill`). There is one to a page, each its own; everything after it is ordinary rows. The pictures are painted or are SVGs of ours (`ui_settings_art.go`), follow the theme, the accent and `a.motion`, and must not be the only way to a setting: while searching (`k.probe || k.searching`) the page lists the same settings as rows.
 - **Four controls, no other kind on a row:**
   - a switch, `k.toggle`;
-  - a segmented control, `k.pick` (by index): for two or three choices of four characters at most with no membership tag, as 滚动 / 透视 or 隐藏到托盘 / 退出; `k.pickTips` when each choice needs a line of explaining, said as the pointer rests on it (稳定版 / 预览版); `k.pickIcons` for icons named by labels, as 外观's sun, moon and screen;
+  - a segmented control, `k.pick` (by index): for two or three choices of four characters at most with no membership tag, as 滚动 / 透视 or 隐藏到托盘 / 退出; `k.pickTips` when each choice needs a line of explaining, said as the pointer rests on it (稳定版 / 预览版); `k.pickIcons` for icons named by labels, as 深浅's sun, moon and screen;
   - a value and its ⌄, no capsule round it, for the rest: `k.choose` (a choice), `k.menu` (a value with actions, as a folder's path with 在资源管理器中打开 / 更改位置…). A select outside the kit in a row uses `a.valueSelect`, never the capsule `paneSelect`. Its ⌄ points up where the list opens upward (`selectOpensUp`);
-  - an action, its words with no capsule: `k.button` in the accent; `danger` greys it, red under the pointer; one that takes something away for good is `k.confirm`, which asks again. Adding to a list is a row of its own, `k.addRow` (+ and words in the accent).
-- A second control means a sub-row (`k.sub`), shown when it applies: 音效 is a switch, its 调节… a sub-row under it.
+  - an action, its words with no capsule: `k.button`, in the text's color (the accent is for what is on or chosen, and a pane's main button); `danger` greys it, red under the pointer; one that takes something away for good is `k.confirm`, which asks again. Adding to a list is a row of its own, `k.addRow` (+ and its words).
+- A second control means a sub-row (`k.sub`), standing in 18 from the row it belongs to, shown when it applies: 音效 is a switch, its 调节… a sub-row under it.
 - Sliders (`settingSlider`) and the swatches of 主题色 stay: they are values that a menu can't hold. 主题色 is one row: our colours, then the desktop's, the cover's and the wheel (`accentSwatch`), the one chosen ringed.
+- A page within a category (支持 Cloudy) has the way back over its title, `k.back`, and its own title.
 - A group has two rows or more: a lone row joins the group next to it.
 - Paths are a `k.menu` value of their last two names (`shortPath`); the whole path is in the row's tooltip.
-- Exceptions are the rich cards (`k.block`: account, about, support, feedback, backdrop and glass previews), which have their own layout.
+- Exceptions are the pages' pictures and the rich cards (`k.block`: support, feedback, backdrop and glass previews), which have their own layout.
 - Corners are 8, 14, 20 or 26 (`TestCornersKeepToFour`).
 
 ## AI control and the cloudy-dev MCP
@@ -86,7 +89,7 @@ Cloudy can be operated by Claude Code and Codex through the `cloudy-dev` MCP ser
 
 **Keep the MCP in step with the app, which mostly takes nothing.** `ui_inspect`, `ui_input` and `ui_capture` reach every page, button and dialog by its label, so most changes need no MCP work at all. Only:
 
-- A command for what the interface does poorly or not at all (playback while the window is hidden, say): handle it in `automationAction` and list it in `automationActions` (`automation_actions.go`) with what it takes and what it does outside the window (sound, windows on the desktop, recording, the account). What it takes beyond the existing fields comes in `args`. A new page goes in `automationPages`, state worth reading back in `automationState`. The server learns commands and pages from hello: no server change, no rebuild. `TestAutomationActionsListed` keeps the list and the switch together.
+- A command for what the interface does poorly or not at all (playback while the window is hidden, say): handle it in `automationAction` and list it in `automationActions` (`automation_actions.go`) with what it takes and what it does outside the window (sound, windows on the desktop, recording, the account). What it takes beyond the existing fields comes in `args`. A new page goes in `automationPages`, state worth reading back in `automationState`. A command or page only some sources can do says what a source needs in `automationNeeds`: hello offers it with those sources alone, and the request is checked again before it acts. Things go by `source` and a string `id`, never a number. The server learns commands, pages and sources from hello: no server change, no rebuild. `TestAutomationActionsListed` keeps the list and the switch together.
 - Extend `mcp/verify-live.mjs` for a new command, page, window or dialog, and run it (it uses an isolated, signed-out Cloudy).
 - Bump `automationProtocol` on both sides only for a change an older server or app would misread: a field renamed, removed or changing meaning. Adding never bumps it.
 - Change `mcp/` only for the server's own tools and behaviour; then `node mcp/install.mjs` builds, installs and runs verify-live in one go. When the work moves to another worktree, point `-root` and `-gowork` of the registrations (Claude Code's user scope, `~/.codex/config.toml`) at it.

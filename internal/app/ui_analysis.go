@@ -11,9 +11,9 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
-	"netease-music-mygo/internal/player"
+	"github.com/nya-owo/cloudy/internal/lyrics"
+	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/player"
 )
 
 // The analysis pane of Now Playing takes the whole view, laid out as the
@@ -107,7 +107,7 @@ type anView struct {
 	songOK             bool
 	key                string
 	keySure            float32
-	of                 int64
+	of                 music.TrackKey
 	// paused is 0 playing to 1 paused, eased: paused, all holds as it was,
 	// greyed.
 	paused float32
@@ -147,7 +147,7 @@ type anView struct {
 	// is in the play order, and where it goes as another comes, as the
 	// cover in the lyrics' view does; outAt is when the new song's record
 	// began to come out of its sleeve, zero when out.
-	sleeveTrack int64
+	sleeveTrack music.TrackKey
 	sleeveAt    int
 	sleeveExit  *ui.Motion
 	outAt       time.Time
@@ -164,6 +164,13 @@ type anLabel struct {
 // anGramW is how many columns the spectrogram keeps.
 const anGramW = 220
 
+// drop lets go of the canvases the card drew with: hidden, it holds them for
+// nothing, and each is drawn again for what it shows then.
+func (v *anView) drop() {
+	v.labels = [2]anLabel{}
+	v.gram, v.front, v.gramAt = [2]*ui.Canvas{}, 0, time.Time{}
+}
+
 // A new song's record comes out of its sleeve: it waits anOutWait, the
 // sleeve coming in, then slides out in anOut, from anTuck further left,
 // where the cover hides it whole.
@@ -176,8 +183,8 @@ const (
 // anSleeveKey and anWhatKey are the keys of the sleeve and of what plays,
 // each a song's own, for another song's to come in as it goes.
 type (
-	anSleeveKey struct{ track int64 }
-	anWhatKey   struct{ track int64 }
+	anSleeveKey struct{ track music.TrackKey }
+	anWhatKey   struct{ track music.TrackKey }
 )
 
 // anTextSwap is how what plays fades over to another song's.
@@ -210,9 +217,9 @@ func (v *anView) step(now time.Time, pl *player.Player) {
 		v.paused += (1 - v.paused) * pk
 	}
 	v.beat = max(0, v.beat-dt*4)
-	if cur := pl.Current(); cur != nil && cur.ID != v.of {
+	if cur := pl.Current(); cur != nil && cur.Key() != v.of {
 		// Another song: what was of the last one goes.
-		v.of = cur.ID
+		v.of = cur.Key()
 		v.peakSong, v.clips, v.key, v.keySure, v.songOK = 0, 0, "", 0, false
 		v.readAt = time.Time{}
 	}
@@ -404,59 +411,28 @@ const anFull = 0.999
 // its foot, -4 at its top, where music is.
 func lufsShown(lufs float64) float32 { return clamp01(float32((lufs + 30) / 26)) }
 
-// The key profiles of Krumhansl and Kessler: how much each pitch class,
-// from the tonic up, is heard in a major key and in a minor one.
+// The tonics as a key's name spells them.
 var (
-	keyMajor = [12]float64{6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88}
-	keyMinor = [12]float64{6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17}
-	// The tonics as a key's name spells them.
 	majorNames = [12]string{"C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"}
 	minorNames = [12]string{"C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "G♯", "A", "B♭", "B"}
 )
 
 // keyOf names the key the pitch classes chroma, C first, are likeliest
-// in, as the Krumhansl-Schmuckler finds it: the profile, of the 24 keys,
-// they are likest. sure is by how much it beat the next likeliest.
+// in, as player.KeyOf finds it, and how sure: by how much it beat the next
+// likeliest.
 func keyOf(chroma [12]float32) (name string, sure float32) {
-	corr := func(prof *[12]float64, tonic int) float64 {
-		var mx, my float64
-		for i := range 12 {
-			mx += float64(chroma[(tonic+i)%12])
-			my += prof[i]
-		}
-		mx, my = mx/12, my/12
-		var sxy, sxx, syy float64
-		for i := range 12 {
-			x, y := float64(chroma[(tonic+i)%12])-mx, prof[i]-my
-			sxy += x * y
-			sxx += x * x
-			syy += y * y
-		}
-		if sxx <= 0 || syy <= 0 {
-			return 0
-		}
-		return sxy / math.Sqrt(sxx*syy)
+	var ch [12]float64
+	for c, v := range chroma {
+		ch[c] = float64(v)
 	}
-	best, next := -2.0, -2.0
-	for tonic := range 12 {
-		for minor, prof := range [2]*[12]float64{&keyMajor, &keyMinor} {
-			r := corr(prof, tonic)
-			if r > best {
-				best, next = r, best
-				if minor == 0 {
-					name = majorNames[tonic] + " 大调"
-				} else {
-					name = minorNames[tonic] + " 小调"
-				}
-			} else if r > next {
-				next = r
-			}
-		}
-	}
-	if best < 0.3 {
+	tonic, major, best, next := player.KeyOf(ch)
+	if tonic < 0 || best < 0.3 {
 		return "", 0
 	}
-	return name, float32(best - next)
+	if major {
+		return majorNames[tonic] + " 大调", float32(best - next)
+	}
+	return minorNames[tonic] + " 小调", float32(best - next)
 }
 
 func dynamicRange(ring []float32, i, n int) float32 {
@@ -503,7 +479,7 @@ func anFloor(s float32) float32 { return min(0.85, 1.4*s) }
 
 // analysisPane fills Now Playing with the analysis of tr playing; calm,
 // its buttons fade.
-func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
+func (a *app) analysisPane(c *ui.Context, tr *music.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
 	pl := a.pl
 	top := topBar(c) + npTabsHeight + 16
 	s, tall := analysisScale(w, h, top)
@@ -547,8 +523,8 @@ func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accen
 		// the lyrics' view, and its record comes out of it; what plays
 		// fades over.
 		var enter, textIn *ui.Motion
-		if order, at := pl.PlayOrder(); st.sleeveTrack != tr.ID {
-			if st.sleeveExit != nil && st.sleeveTrack != 0 {
+		if order, at := pl.PlayOrder(); st.sleeveTrack != tr.Key() {
+			if st.sleeveExit != nil && st.sleeveTrack != (music.TrackKey{}) {
 				dir := float32(stepDir(st.sleeveAt, at, len(order)))
 				// Its copy leaves from this frame on, which first knows the way.
 				st.sleeveExit.X = -dir * S(anCover) * 0.5
@@ -558,9 +534,9 @@ func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accen
 					st.outAt = c.Now()
 				}
 			}
-			st.sleeveTrack, st.sleeveAt, st.sleeveExit = tr.ID, at, &ui.Motion{Scale: 0.92}
+			st.sleeveTrack, st.sleeveAt, st.sleeveExit = tr.Key(), at, &ui.Motion{Scale: 0.92}
 		}
-		id := tr.ID
+		id := tr.Key()
 		// The sleeves have a parent of their own, and what plays too: the
 		// copy of one going goes under its siblings, which would be the
 		// card's glass, blurring it as it went.
@@ -1198,7 +1174,7 @@ func (a *app) anLyrics(c *ui.Context, s float32) {
 	switch {
 	case len(lines) == 0:
 		if loaded {
-			main = "纯音乐，请欣赏"
+			main = a.noLyricsText()
 		}
 	case !lyrics.IsPlain(lines):
 		var cur int
@@ -1236,7 +1212,7 @@ func (a *app) anSourceChips() (chips []string, more bool) {
 	// What the badge under the progress says, where it says anything.
 	if l, _ := qualityTier(st, rate, bits); l != "" {
 		chips = append(chips, l)
-	} else if l := anLevels[st.Level]; l != "" && (!netease.Lossless(st.Level) || st.Path == "") {
+	} else if l := anLevels[st.Level]; l != "" && (!music.Lossless(st.Level) || st.Path == "") {
 		chips = append(chips, l)
 	} else if st.Path != "" {
 		chips = append(chips, "本地文件")

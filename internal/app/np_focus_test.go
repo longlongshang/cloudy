@@ -2,10 +2,11 @@ package app
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 	"testing"
 	"time"
+
+	"github.com/nya-owo/cloudy/internal/audio"
 )
 
 // Menu opening must ignore a hidden search focus without stealing visible editing.
@@ -112,7 +113,7 @@ func TestNowPlayingSpaceLeavesForegroundInput(t *testing.T) {
 	a.naming.open = false
 	tt.Frame()
 	tt.Advance(time.Second)
-	a.openSettingsAt(settingsSystem)
+	a.openSettingsAt(settingsShortcuts)
 	a.recordFor("play")
 	tt.Frame()
 	tt.Advance(time.Second)

@@ -1,6 +1,7 @@
 package lyrics
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -51,11 +52,24 @@ func TestSpreadWords(t *testing.T) {
 	for _, x := range w {
 		got = append(got, x.Text)
 	}
-	if len(w) != 4 || got[0] != "我" || got[1] != "爱" || got[2] != "you " || got[3] != "all" {
+	if len(w) != 4 || got[0] != "我" || got[1] != "爱 " || got[2] != "you " || got[3] != "all" {
 		t.Fatalf("words %q", got)
 	}
 	if w[0].Start != 0 || w[3].End > 10*time.Second || w[1].Start != w[0].End {
 		t.Errorf("times %+v", w)
+	}
+}
+
+// Korean words keep the spaces between them, each character a word of its
+// own (#516).
+func TestSpreadWordsKeepsKoreanSpaces(t *testing.T) {
+	text := "아직도 가리고  환각을 펼친 너"
+	var b strings.Builder
+	for _, w := range SpreadWords(text, 0, 10*time.Second) {
+		b.WriteString(w.Text)
+	}
+	if got, want := strings.TrimSpace(b.String()), "아직도 가리고 환각을 펼친 너"; got != want {
+		t.Errorf("words make %q, want %q", got, want)
 	}
 }
 
@@ -115,5 +129,12 @@ func TestFromText(t *testing.T) {
 	}
 	if Quiets(plain, 3*time.Minute, time.Second) != nil {
 		t.Error("plain lyrics have quiets")
+	}
+	bilingual := FromText("[00:30.54]故事的小黄花\n[00:30.54]The little yellow flower\n[00:34.16]从出生那年就飘着\n")
+	if len(bilingual) != 2 || bilingual[0].Text != "故事的小黄花" || bilingual[0].Translation != "The little yellow flower" {
+		t.Fatalf("bilingual: %+v", bilingual)
+	}
+	if bilingual[0].End != 34160*time.Millisecond {
+		t.Errorf("bilingual[0].End = %v, want 34.16s", bilingual[0].End)
 	}
 }

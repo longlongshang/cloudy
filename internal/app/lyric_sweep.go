@@ -10,8 +10,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 
-	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/player"
+	"github.com/nya-owo/cloudy/internal/lyrics"
+	"github.com/nya-owo/cloudy/internal/music"
+	"github.com/nya-owo/cloudy/internal/player"
 )
 
 // 跟唱高亮 (#354): the line sung lights from left to right as it is sung,
@@ -381,7 +382,7 @@ var sweepShaderAlways bool
 type lyricClock struct {
 	at     time.Time
 	shown  time.Duration
-	of     int64 // the song
+	of     music.TrackKey // the song
 	before time.Duration
 }
 
@@ -389,13 +390,18 @@ type lyricClock struct {
 // and still follow it smoothly.
 const lyricClockJump = 60 * time.Millisecond
 
+// lyricClockHold is how far behind the clock the player's position may
+// fall and the clock wait for it rather than go back: further, it was
+// sent back, as by a seek.
+const lyricClockHold = 500 * time.Millisecond
+
 // lyricClockCatch is how fast the clock makes up how far off it is: in
 // that much time, about two thirds of it.
 const lyricClockCatch = 80 * time.Millisecond
 
 // read returns where the music is at now, shift added, as the player is at
 // pos.
-func (k *lyricClock) read(now time.Time, pos time.Duration, song int64, playing bool, speed float64) time.Duration {
+func (k *lyricClock) read(now time.Time, pos time.Duration, song music.TrackKey, playing bool, speed float64) time.Duration {
 	if now.Equal(k.at) && song == k.of {
 		return k.shown
 	}
@@ -406,9 +412,15 @@ func (k *lyricClock) read(now time.Time, pos time.Duration, song int64, playing 
 	default:
 		guess := k.shown + time.Duration(float64(dt)*max(speed, 0))
 		off := pos - guess
-		if off > lyricClockJump || off < -lyricClockJump {
+		switch {
+		case off < -lyricClockJump && k.shown-pos < lyricClockHold:
+			// A little behind: the output not going yet after a seek, or
+			// stalled. The clock waits for it where it is: snapped back to
+			// it each time it ran 60 ms ahead, the singing stepped back
+			// and forth at the start of a line clicked to (#551).
+		case off > lyricClockJump || off < -lyricClockJump:
 			k.shown = pos
-		} else {
+		default:
 			take := 1 - math.Exp(-float64(dt)/float64(lyricClockCatch))
 			next := guess + time.Duration(float64(off)*take)
 			// Only on: a step back of a few milliseconds would be seen.
@@ -431,10 +443,10 @@ func (a *app) lyricNowOn(k *lyricClock, now time.Time, pl *player.Player) time.D
 		return a.sweepPosFixed // in tests
 	}
 	pos := pl.Position()
-	var id int64
+	var id music.TrackKey
 	if tr := pl.Current(); tr != nil {
-		id = tr.ID
-		pos += a.lyricShift(id)
+		id = tr.Key()
+		pos += a.lyricShift(tr.Ref())
 	}
 	return k.read(now, pos, id, pl.Playing(), pl.Speed())
 }

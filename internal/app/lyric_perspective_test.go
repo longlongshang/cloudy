@@ -12,8 +12,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"github.com/nya-owo/cloudy/internal/lyrics"
+	"github.com/nya-owo/cloudy/internal/music"
 )
 
 func lyricFollowTester() (*app, *ui.Tester) {
@@ -21,7 +21,7 @@ func lyricFollowTester() (*app, *ui.Tester) {
 	a.settings = defaultSettings()
 	a.settings.NpCalm = false
 	a.nowPlaying, a.npK, a.motion = true, 1, motionFull
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "lyrics", Duration: 400000}})
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "lyrics", Duration: 400000})})
 	var lines []lyrics.Line
 	for i := range 30 {
 		lines = append(lines, lyrics.Line{At: time.Duration(i) * 10 * time.Second, Text: fmt.Sprintf("Line %02d", i), Translation: "翻译"})
@@ -65,10 +65,10 @@ func TestLyricManualScrollReturnsToSameLine(t *testing.T) {
 	}
 }
 
-// Clicking bilingual lyrics honors their time offset, and changing tracks discards a manual scroll hold.
+// Switching sources with the same song ID clears both the previous scroll hold and its lyric offset.
 func TestLyricFollowSeekAndTrackReset(t *testing.T) {
 	a, tt := lyricFollowTester()
-	a.settings.LyricShift = map[int64]int{1: 250}
+	a.settings.LyricShift = savedMap[int]{neteaseRef(1): 250}
 	tt.Frame()
 	if err := tt.Click("Line 06"); err != nil {
 		t.Fatal(err)
@@ -78,13 +78,20 @@ func TestLyricFollowSeekAndTrackReset(t *testing.T) {
 	}
 	tt.Wheel(300, 300, 0, 120)
 	tt.Frame()
-	a.pl.Cue([]netease.Track{{ID: 2, Name: "next", Duration: 100000}})
+	next := music.Track{Source: "other", ID: "1", Name: "next", Duration: 100000}
+	a.pl.Cue([]music.Track{next})
 	a.pl.SetLyrics(lyrics.Build("[00:00]Next track\n[00:10]Next line", "", ""))
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if !a.lyricGlide.took.IsZero() || a.lyricTrack != 2 {
+	if !a.lyricGlide.took.IsZero() || a.lyricTrack != next.Key() {
 		t.Fatal("track change kept the old manual reading state")
+	}
+	if err := tt.Click("Next line"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.pl.Position(); got != 10*time.Second {
+		t.Fatalf("another source inherited the old lyric offset: got %v", got)
 	}
 }
 
@@ -283,7 +290,7 @@ func TestLyricFollowFrames(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.nowPlaying, a.npK, a.motion = true, 1, motionFull
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "Synthetic lyrics", Duration: 200000}})
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "Synthetic lyrics", Duration: 200000})})
 	texts := []string{"The city lights are fading", "在晚风中轻轻唱起", "Every word finds its way home", "让时间停在这一刻", "And every little moment carries us along the winding road", "把所有温柔留在今晚", "We keep on singing softly", "直到星光落入眼底"}
 	var lines []lyrics.Line
 	for i, text := range texts {
@@ -347,7 +354,7 @@ func TestLyricPerspectiveSeeksAfterReflow(t *testing.T) {
 	// Left still it would calm, and a click would only wake it.
 	a.settings.NpCalm = false
 	a.nowPlaying = true
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "x", Duration: 60000}})
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "x", Duration: 60000})})
 	a.pl.SetLyrics(lyrics.Build("[00:00]第一句歌词\n[00:05]第二句歌词\n[00:10]最后一句歌词", "[00:10]翻译", ""))
 	tt := ui.NewTester(a.view, 1100, 760)
 	tt.SetScale(0.25) // Geometry and input stay in DIPs; render fewer pixels.
@@ -450,7 +457,7 @@ func TestLyricToolsWheelValues(t *testing.T) {
 	a.npPointer = true
 	const id = 1
 	tt := ui.NewTester(func(c *ui.Context) {
-		a.lyricTools(c, id, ui.Rect{X: 20, Y: 60, W: 430, H: 32}, lyricToolsAll)
+		a.lyricTools(c, neteaseRef(id), ui.Rect{X: 20, Y: 60, W: 430, H: 32}, lyricToolsAll)
 	}, 470, 160)
 	tt.Frame()
 	click := func(label string) {
@@ -475,7 +482,7 @@ func TestLyricToolsWheelValues(t *testing.T) {
 		}
 		tt.Frame()
 		during := loadSettingsFrom(a.settings.path)
-		if during.LyricScale != before.LyricScale || during.LyricShift[id] != before.LyricShift[id] {
+		if during.LyricScale != before.LyricScale || during.LyricShift[neteaseRef(id)] != before.LyricShift[neteaseRef(id)] {
 			t.Fatal("the wheel saved settings before it rested")
 		}
 		a.lyricWheelAt = time.Now().Add(-lyricWheelRest)
@@ -492,14 +499,14 @@ func TestLyricToolsWheelValues(t *testing.T) {
 	}
 	click("歌词提前 0.1 秒")
 	wheel("恢复歌词时间", 3)
-	if got := a.lyricShift(id); got != 130*time.Millisecond {
+	if got := a.lyricShift(neteaseRef(id)); got != 130*time.Millisecond {
 		t.Errorf("the wheel shifted lyrics by %v, want 130 ms", got)
 	}
-	if got := loadSettingsFrom(a.settings.path).LyricShift[id]; got != 130 {
+	if got := loadSettingsFrom(a.settings.path).LyricShift[neteaseRef(id)]; got != 130 {
 		t.Errorf("saved shift is %d ms, want 130 ms", got)
 	}
 	click("恢复歌词时间")
-	if got := a.lyricShift(id); got != 0 {
+	if got := a.lyricShift(neteaseRef(id)); got != 0 {
 		t.Errorf("click reset shift to %v, want 0", got)
 	}
 }

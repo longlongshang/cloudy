@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"github.com/nya-owo/cloudy/internal/music"
 )
 
 // The calendar's ground takes the page's hue, not its cover's: a red cover
@@ -106,23 +106,6 @@ func hueGap(a, b float64) float64 {
 	return d
 }
 
-// contrast is the WCAG contrast ratio of a and b, as their sRGB shows
-// them.
-func contrast(a, b ui.Color) float64 {
-	rel := func(c ui.Color) float64 {
-		lin := func(v uint8) float64 {
-			x := float64(v) / 255
-			if x <= 0.04045 {
-				return x / 12.92
-			}
-			return math.Pow((x+0.055)/1.055, 2.4)
-		}
-		return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
-	}
-	la, lb := rel(a)+0.05, rel(b)+0.05
-	return math.Max(la, lb) / math.Min(la, lb)
-}
-
 // A page a shade lighter makes a ground a shade lighter, never a leap:
 // dragging the picture's share once crossed a step from #634345 to #22080c.
 func TestDeckColorsHaveNoSteps(t *testing.T) {
@@ -185,9 +168,9 @@ func TestDeckLiteKeepsTheStrip(t *testing.T) {
 		a := newTestApp()
 		accentHome(a)
 		a.settings.Motion = motion
-		a.profile = &netease.Profile{UserID: 1, Nickname: "听众"}
+		a.profile = &music.Account{ID: "1", Name: "听众"}
 		a.settings.DeckOff = []string{"fm", "radar", "week"}
-		a.style.songs = netease.StyleSongs{Songs: []netease.Track{{ID: 5, Name: "x"}}, Picked: netease.StyleCategory{ID: 1000}}
+		a.style.songs = music.StyleSongs{Picked: music.StyleCategory{ID: "1000"}, Tracks: []music.Track{namedSong(5, "x")}}
 		a.style.loaded = true
 		tt := ui.NewTester(a.view, 1500, 760)
 		tt.Advance(time.Second)
@@ -219,10 +202,10 @@ func oklabGap(a, b ui.Color) float64 {
 func TestDeckTabsFitThePage(t *testing.T) {
 	a := newTestApp()
 	accentHome(a)
-	a.profile = &netease.Profile{UserID: 1, Nickname: "听众"}
-	a.style.songs = netease.StyleSongs{Songs: []netease.Track{{ID: 5, Name: "x"}}, Picked: netease.StyleCategory{ID: 1000}}
+	a.profile = &music.Account{ID: "1", Name: "听众"}
+	a.style.songs = music.StyleSongs{Picked: music.StyleCategory{ID: "1000"}, Tracks: []music.Track{namedSong(5, "x")}}
 	a.style.loaded = true
-	withPlays(a, playAt(netease.Track{ID: 5, Name: "x", Duration: 200000}, time.Now().Add(-time.Minute), 200, ""))
+	withPlays(a, playAt(fixtureTrack(5, music.Track{Name: "x", Duration: 200000}), time.Now().Add(-time.Minute), 200, ""))
 	tt := ui.NewTester(a.view, 1500, 760)
 	tt.Advance(time.Second)
 	tt.Move(5, 5)

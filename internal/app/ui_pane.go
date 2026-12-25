@@ -1,11 +1,14 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/nya-owo/cloudy/internal/music"
 )
 
 // Panes are what floats over the app: menus, popovers, dialogs, toasts and
@@ -91,7 +94,7 @@ type menuAction struct {
 	title, note string
 	icon        *ui.SVG
 	checked     bool
-	tag         string // the membership it needs, marked as NetEase marks it: "VIP" or "SVIP"
+	needs       *music.Needs // the membership it takes, marked, if any
 	// locked, if set, says why it cannot be chosen: it shows dimmed, and a
 	// press says so, keeping the menu open.
 	locked string
@@ -493,8 +496,8 @@ type menuRepeat struct {
 	n     int
 }
 
-// menuPlaylist keys a row that names the listener's playlist of that ID.
-type menuPlaylist int64
+// menuPlaylist keys a row that names the listener's playlist of that ref.
+type menuPlaylist music.Ref
 
 // How wide the icons of a menu's rows are: icons, and covers. A page of
 // covers puts the icons of its other rows in the middle of as wide a room,
@@ -578,9 +581,7 @@ func (a *app) menuRowIn(c *ui.Context, act menuAction, opens bool, slot float32,
 			ui.Box(c.Key("no-icon")).Size(slot, menuIcon).Shrink(0)
 		}
 		ui.Text(c, title).FontSize(13.5).FontWeight(500).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(words)
-		if act.tag != "" {
-			vipTag(c, act.tag, act.tag == "SVIP")
-		}
+		needsTag(c, act.needs)
 		if act.note != "" {
 			ui.Text(c, act.note).FontSize(12).TextColor(ink.faint).Shrink(0)
 		}
@@ -611,6 +612,10 @@ func (a *app) valueSelect(c *ui.Context, label string, selected *string, options
 // family, if given, is the font each option is shown in.
 func (a *app) paneSelect(c *ui.Context, label string, selected *string, options []string, family ...func(option string) string) bool {
 	before := *selected
+	needs := func(option string) {}
+	if marks := a.selectNeeds; len(marks) == len(options) {
+		needs = func(option string) { needsTag(c, marks[slices.Index(options, option)]) }
+	}
 	font := func(e ui.Element, option string) {
 		if len(family) > 0 {
 			e.Font(family[0](option))
@@ -635,7 +640,7 @@ func (a *app) paneSelect(c *ui.Context, label string, selected *string, options 
 		sel.Trigger.MinWidth(0).MaxWidth(320).Height(32).PaddingX(10).Gap(6).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(label).Tooltip(*selected).
 			Background(sel.Trigger.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond})).Children(func() {
 			font(ui.Text(c, *selected).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(ink.muted), *selected)
-			needsTag(c, *selected)
+			needs(*selected)
 			ui.Icon(c, iconDown).Size(12, 12).Shrink(0).TextColor(ink.faint).Rotate(sel.Trigger.AnimateTo("turn", turn, motionHover))
 		})
 	} else {
@@ -646,7 +651,7 @@ func (a *app) paneSelect(c *ui.Context, label string, selected *string, options 
 		sel.Trigger.MinWidth(112).MaxWidth(220).Height(32).PaddingX(14).Gap(8).Radius(999).Border(0.5, ink.line).AlignItems(ui.Center).FocusRing(false).Label(label).
 			Background(sel.Trigger.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond})).Children(func() {
 			font(ui.Text(c, *selected).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(ink.text), *selected)
-			needsTag(c, *selected)
+			needs(*selected)
 			ui.Icon(c, iconUpDown).Size(13, 13).Shrink(0).TextColor(ink.faint)
 		})
 	}
@@ -665,7 +670,7 @@ func (a *app) paneSelect(c *ui.Context, label string, selected *string, options 
 					row := item(o).Height(rowH).PaddingX(10).Gap(8).Radius(14).AlignItems(ui.Center)
 					row.Children(func() {
 						font(ui.Text(c, o).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0), o)
-						needsTag(c, o)
+						needs(o)
 						if o == *selected {
 							ui.Icon(c, iconCheck).Size(14, 14).Shrink(0).TextColor(a.pal.accent)
 						}
@@ -741,12 +746,29 @@ func (a *app) paneToasts(c *ui.Context) {
 	})
 }
 
-// plainPane paints e as a pane with no glass: solid, with a hairline.
+// plainPane paints e as a pane with no glass: solid, with a hairline, in
+// the palette's pane.
 func (a *app) plainPane(e ui.Element, onDark bool) ui.Element {
+	plate, line := a.pal.pane, ui.RGBA(0, 0, 0, 0.12)
 	if onDark || a.pal.dark {
-		return e.Background(ui.Hex("#232327")).Border(0.5, white.Alpha(0.12))
+		plate, line = a.paneOverDark(), white.Alpha(0.12)
 	}
-	return e.Background(ui.Hex("#f6f6f8")).Border(0.5, ui.RGBA(0, 0, 0, 0.12))
+	return e.Background(plate).Border(0.5, line)
+}
+
+// paneOverDark is a pane's grey where it shows over a dark stage: the
+// palette's in the dark, and in the light theme, where Now Playing's toasts
+// keep a dark pane, the dark theme's: in the color chosen, as there, and
+// neither the cover's nor the default red when none is.
+func (a *app) paneOverDark() ui.Color {
+	if a.pal.dark {
+		return a.pal.pane
+	}
+	plate := ui.Hex("#232327")
+	if chosen := a.chosenAccent(); chosen != "" {
+		plate = themeAccent(palette{dark: true, pane: plate}, chosen).pane
+	}
+	return plate
 }
 
 // menuPage is how a page of a menu comes and goes: the menu itself from

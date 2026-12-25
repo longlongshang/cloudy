@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/lyrics"
+	"github.com/nya-owo/cloudy/internal/lyrics"
 )
 
 // How the desktop lyrics fly out of their button, character by character,
@@ -331,6 +331,8 @@ func (a *app) deskFlyView(c *ui.Context) {
 			a.deskWin.SetOpacity(1)
 			a.placeDeskMore()
 		case !opening:
+			// As on an immediate close, stop polling before releasing the window.
+			a.stopDeskWatch()
 			a.dropFloat(&a.deskWin)
 		}
 		a.redraw()

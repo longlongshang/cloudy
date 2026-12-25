@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"github.com/nya-owo/cloudy/internal/plugin"
 )
 
 // The update check and the install, which tests swap: they need a build
@@ -64,6 +66,16 @@ func updatePackageSources(src string) []string {
 	default:
 		return append([]string{""}, updateMirrors...)
 	}
+}
+
+// applyUpdateSource keeps plugin downloads on the selected mirrors. The
+// plugin installer tries GitHub itself before these fallback prefixes.
+func (a *app) applyUpdateSource() {
+	sources := updatePackageSources(a.settings.UpdateSource)
+	if sources[0] == "" {
+		sources = sources[1:]
+	}
+	plugin.SetMirrors(sources...)
 }
 
 // checkForUpdates checks for updates as the listener asked, and shows what
@@ -219,7 +231,7 @@ func (a *app) autoCheckUpdates() {
 	// Let the app open, and the first page load, before asking GitHub.
 	time.AfterFunc(12*time.Second, func() {
 		a.post(func() {
-			if a.settings.UpdateChecks && !a.channel.asking {
+			if a.settings.UpdateChecks {
 				a.startCheck(true)
 			}
 		})

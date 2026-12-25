@@ -9,8 +9,7 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
-	"netease-music-mygo/internal/player"
+	"github.com/nya-owo/cloudy/internal/player"
 )
 
 // scrubState is a progress bar's own: the value dragged, while it is, and
@@ -19,7 +18,7 @@ type scrubState struct {
 	v float64
 	// chorusNamed is the chorus the pointer was last over, named as it
 	// goes (#94).
-	chorusNamed netease.Chorus
+	chorusNamed songChorus
 	// flownChoruses is how many choruses the progress flying between the
 	// player bar and Now Playing drew last, for the tests.
 	flownChoruses int
@@ -346,13 +345,44 @@ func drawSmoke(p *ui.Painter, x, y float32, now time.Time, loud float32, color u
 	}
 }
 
-// tickTimes redraws the view as the next second of the track begins, for
-// the times shown.
-func (a *app) tickTimes(c *ui.Context) {
+// tickTimes redraws the view as the times shown next change: clock rounds
+// to the second, so the time played turns over at each half second, and
+// the time left where what remains does (#602). Redrawn at whole seconds,
+// a redraw between them, as the pointer moved, showed the next second half
+// a second early, and the one after a second and a half later.
+//
+// left says the view shows the time left too; without it, as on the
+// player bar, its turns are no cause to redraw, and the view redraws once a
+// second rather than twice.
+func (a *app) tickTimes(c *ui.Context, left bool) {
 	if a.pl.Playing() && a.pl.Ready() {
-		pos := a.pl.Position()
-		c.After(time.Second - pos%time.Second + 10*time.Millisecond)
+		var dur time.Duration
+		if left {
+			dur = a.pl.Duration()
+		}
+		c.After(nextTimeTick(a.pl.Position(), dur, a.pl.Speed()))
 	}
+}
+
+// nextTimeTick is how long until clock shows another time played, pos, or
+// another time left of dur, at speed, with a moment to spare.
+func nextTimeTick(pos, dur time.Duration, speed float64) time.Duration {
+	until := func(at time.Duration) time.Duration {
+		// The next time pos is at at, past whole seconds.
+		d := (at - pos%time.Second + time.Second) % time.Second
+		if d == 0 {
+			d = time.Second
+		}
+		return d
+	}
+	d := until(time.Second / 2)
+	if dur > 0 {
+		d = min(d, until(((dur-time.Second/2)%time.Second+time.Second)%time.Second))
+	}
+	if speed > 0 {
+		d = time.Duration(float64(d) / speed)
+	}
+	return d + 10*time.Millisecond
 }
 
 // volumeButton is the speaker, which opens the volume in a popover above
@@ -603,8 +633,8 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 	p := a.pal
 	pl := a.pl
 	tr := pl.Current()
-	a.tickTimes(c)
-	if a.picked.id != 0 && (tr == nil || tr.ID != a.picked.id || pl.Playing()) {
+	a.tickTimes(c, false)
+	if !a.picked.song.IsZero() && (tr == nil || tr.Ref() != a.picked.song || pl.Playing()) {
 		// Played, or gone: it says what it is again.
 		a.picked = pickedUp{}
 	}
@@ -722,7 +752,7 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 					if spinning {
 						shown = a.barDisc(c, tr, 48, discFrame)
 					} else {
-						shown = a.cover(c.Key(tr.ID), tr.Album.PicURL, 120, 48, cover)
+						shown = a.cover(c.Key(tr.ID), tr.Album.ImageURL, 120, 48, cover)
 					}
 					shown.Shadow(0, 2, 8, 0, p.cardShade).
 						Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Scale: 0.9}, Exit: &ui.Motion{Scale: 0.9}})
@@ -745,7 +775,7 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 					var sub string
 					color := muted
 					switch {
-					case a.picked.id == tr.ID:
+					case !a.picked.song.IsZero() && a.picked.song == tr.Ref():
 						sub = a.picked.heard
 					case pl.Loading():
 						sub = "正在缓冲…"
@@ -764,7 +794,9 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 			}
 			// Each in a slot of one width, so that they stand at even
 			// steps; roomy, the counts sit in notches of their icons.
-			a.countedHeart(c.Key("like"), tr, 16, muted, !compact).Shrink(0)
+			if installedSource(tr.Source) {
+				a.countedHeart(c.Key("like"), tr, 16, muted, !compact).Shrink(0)
+			}
 			a.barCommentButton(c.Key("comment-count"), tr, 16, muted, !compact).Shrink(0)
 		})
 
@@ -818,7 +850,7 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 			if iconButton(c.Key("lyric-trans"), crisp(iconTranslate), toolGlyph, trans, "歌词翻译").Size(toolButton, toolButton).Clicked() {
 				a.toggleLyricTrans()
 			}
-			if !compact && tr != nil && tr.ProgramID == 0 && tr.ID > 0 {
+			if !compact && tr != nil && !tr.IsEpisode() && tr.Source == accountSource() && tr.ID != "" {
 				add := iconButton(c.Key("add-to-playlist"), crisp(iconBarAdd), toolGlyph, muted, "添加到歌单").Size(toolButton, toolButton)
 				if add.Clicked() {
 					a.addToPlaylistMenu(add, tr)

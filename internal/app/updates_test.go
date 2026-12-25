@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"github.com/nya-owo/cloudy/internal/music"
 )
 
 func testReleaseUpdate(version string) *releaseUpdate {
@@ -76,7 +76,7 @@ func TestCheckForUpdatesFromSettings(t *testing.T) {
 	a.settings = defaultSettings()
 	a.updates = true
 	a.settingsView.tab = settingsAbout
-	a.profile = &netease.Profile{UserID: 1}
+	a.profile = &music.Account{ID: "1"}
 	tt := ui.NewTester(a.settingsBody, 560, 3000)
 	tt.Frame()
 	if err := tt.Click("检查更新"); err != nil {

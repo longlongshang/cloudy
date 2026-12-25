@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"github.com/nya-owo/cloudy/internal/store"
 )
 
 var errUpdatesDisabled = errors.New("updates are disabled for this build")
@@ -169,7 +171,7 @@ func replaceReleaseFiles(stage, exe string) (err error) {
 					if err := os.Remove(move.backup); err != nil {
 						// MyGo clears these at the next launch. Only mark a
 						// backup for cleanup after the whole swap succeeded.
-						_ = renameRetrying(move.backup, filepath.Join(dir, "."+filepath.Base(move.dst)+".old-"+stamp))
+						_ = store.RenameRetrying(move.backup, filepath.Join(dir, "."+filepath.Base(move.dst)+".old-"+stamp))
 					}
 				}
 			}
@@ -178,10 +180,10 @@ func replaceReleaseFiles(stage, exe string) (err error) {
 		for i := len(moves) - 1; i >= 0; i-- {
 			move := moves[i]
 			if move.installed {
-				err = errors.Join(err, renameRetrying(move.dst, move.src))
+				err = errors.Join(err, store.RenameRetrying(move.dst, move.src))
 			}
 			if move.backup != "" {
-				err = errors.Join(err, renameRetrying(move.backup, move.dst))
+				err = errors.Join(err, store.RenameRetrying(move.backup, move.dst))
 			}
 		}
 	}()
@@ -200,14 +202,14 @@ func replaceReleaseFiles(stage, exe string) (err error) {
 				return fmt.Errorf("安装目录中的 %s 不是普通文件", name)
 			}
 			file.backup = filepath.Join(dir, "."+filepath.Base(file.dst)+".cloudy-rollback-"+stamp)
-			if err := renameRetrying(file.dst, file.backup); err != nil {
+			if err := store.RenameRetrying(file.dst, file.backup); err != nil {
 				return err
 			}
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		moves = append(moves, file)
-		if err := renameRetrying(file.src, file.dst); err != nil {
+		if err := store.RenameRetrying(file.src, file.dst); err != nil {
 			return err
 		}
 		moves[len(moves)-1].installed = true

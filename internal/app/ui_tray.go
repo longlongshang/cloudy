@@ -10,7 +10,7 @@ import (
 
 const (
 	trayPopupWidth  = 288 // 240 DIP menu, with room for its transparent shadow
-	trayPopupHeight = 404
+	trayPopupHeight = 435
 	trayPopupMargin = 24
 	// trayPopupGap is between the icon and the card, not the window: the
 	// window's transparent margin reaches over it.
@@ -226,9 +226,12 @@ func (a *app) trayCommands() [][]trayCommand {
 	if a.settings.DeskLock {
 		lockLabel, lockState = "解锁桌面歌词", "已锁定"
 	}
-	lyricsState := "已关闭"
+	lyricsState, taskbarState := "已关闭", "已关闭"
 	if a.settings.DeskLyrics {
 		lyricsState = "已开启"
+	}
+	if a.settings.TaskbarLyrics {
+		taskbarState = "已开启"
 	}
 	miniOpen := a.miniWin != nil && a.miniWin.IsVisible()
 	if onMiniOpen != nil {
@@ -245,6 +248,7 @@ func (a *app) trayCommands() [][]trayCommand {
 		{{icon: iconHome, label: "打开Cloudy", run: a.showMain}},
 		{
 			{icon: iconLyrics, label: "桌面歌词", status: lyricsState, run: a.toggleDeskLyrics},
+			{icon: iconLyrics, label: "任务栏歌词", status: taskbarState, run: a.toggleTaskbarLyrics},
 			{icon: iconLock, label: lockLabel, status: lockState, run: a.toggleDeskLock},
 			{icon: iconMiniWin, label: miniLabel, run: miniRun},
 		},
@@ -354,7 +358,7 @@ func (a *app) trayNowPlaying(c *ui.Context) {
 			name, artists := "未在播放", ""
 			if tr != nil {
 				name, artists = tr.Name, tr.ArtistNames()
-				a.cover(c, tr.Album.PicURL, 96, 32, 8).Shrink(0)
+				a.cover(c, tr.Album.ImageURL, 96, 32, 8).Shrink(0)
 			} else {
 				ui.Box(c).Size(32, 32).Radius(8).Shrink(0).Center().Background(p.hover).TextColor(p.faint).Children(func() {
 					ui.Icon(c, iconNote).Size(15, 15)
