@@ -33,7 +33,7 @@
 
 ### 下载与使用
 
-前往 [本仓库 Releases](https://github.com/longlongshang/cloudy/releases) 查看已发布的歌词版，提供 Windows x64 便携版与安装包。当前本地构建版本为 **1.5.2**。
+前往 [本仓库 Releases](https://github.com/longlongshang/cloudy/releases) 查看已发布的歌词版，提供 Windows x64 便携版与安装包。本分支的稳定版在上游版本号末尾追加 `.1`，当前歌词版为 **1.5.2.1**。
 
 - **便携版（ZIP）**：解压全部文件后直接运行 `Cloudy.exe`，保留同目录的字体和图标资源。
 - **安装包（EXE）**：运行安装程序，按向导完成安装后启动 Cloudy。
