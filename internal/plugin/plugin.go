@@ -212,6 +212,11 @@ var appVersion string
 // SetAppVersion says which version of the app this is.
 func SetAppVersion(v string) { appVersion = v }
 
+// This fork shipped the Cloudy 1.5.5 host services (docs/plugins.md) in
+// 1.5.2.1. Only cloudy.minVersion refers to those services. The separate
+// minAppVersion requirement still applies to the actual release.
+const bundledCloudyVersion = "1.5.5"
+
 // NeedsNewerApp is why a plugin doesn't load: it works with a newer version of
 // the app than this.
 type NeedsNewerApp struct {
@@ -304,15 +309,23 @@ func load(dir, dataDir string, official bool, h Host) (*Plugin, error) {
 		log.Printf("plugin %s: ignoring claims on an unofficial plugin", m.ID)
 		m.Cloudy.Claims = ""
 	}
-	for _, minVersion := range []string{m.MinAppVersion, m.Cloudy.MinVersion} {
-		if minVersion == "" {
+	_, versioned := versionNumbers(appVersion)
+	cloudyVersion := appVersion
+	if versioned && IsNewer(bundledCloudyVersion, appVersion) {
+		cloudyVersion = bundledCloudyVersion
+	}
+	for _, req := range []struct{ field, minimum, current string }{
+		{"minAppVersion", m.MinAppVersion, appVersion},
+		{"cloudy.minVersion", m.Cloudy.MinVersion, cloudyVersion},
+	} {
+		if req.minimum == "" {
 			continue
 		}
-		if _, ok := versionNumbers(minVersion); !ok {
-			return nil, fmt.Errorf("%s: minAppVersion isn't a version such as 0.1.8: %q", dir, minVersion)
+		if _, ok := versionNumbers(req.minimum); !ok {
+			return nil, fmt.Errorf("%s: %s isn't a version such as 0.1.8: %q", dir, req.field, req.minimum)
 		}
-		if _, ok := versionNumbers(appVersion); ok && IsNewer(minVersion, appVersion) {
-			return nil, &NeedsNewerApp{Plugin: m.Name, Version: minVersion}
+		if versioned && IsNewer(req.minimum, req.current) {
+			return nil, &NeedsNewerApp{Plugin: m.Name, Version: req.minimum}
 		}
 	}
 	if err := checkNetwork(&m); err != nil {

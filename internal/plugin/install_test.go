@@ -46,6 +46,40 @@ func save(t *testing.T, path string, b []byte) {
 	}
 }
 
+// The lyrics build shipped the 1.5.5 plugin services under 1.5.2.1 and rejected NetEase on install.
+func TestCloudyPluginCompatibility(t *testing.T) {
+	defer SetAppVersion(appVersion)
+	SetAppVersion("1.5.2.1")
+	src, dir := t.TempDir(), t.TempDir()
+	save(t, filepath.Join(src, "index.js"), []byte("export function search() { return [] }"))
+	manifest := filepath.Join(src, "plugin.json")
+	save(t, manifest, []byte(`{"id":"sample","minAppVersion":"0.1.20","cloudy":{"api":1,"minVersion":"1.5.5"}}`))
+	p, err := Open(src, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Install(dir); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(filepath.Join(dir, "sample"), t.TempDir(), Host{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded.Close()
+
+	for _, tc := range []struct{ manifest, want string }{
+		{`{"id":"sample","cloudy":{"minVersion":"1.5.6"}}`, "1.5.6"},
+		{`{"id":"sample","minAppVersion":"1.5.2.2","cloudy":{"minVersion":"1.5.5"}}`, "1.5.2.2"},
+	} {
+		save(t, manifest, []byte(tc.manifest))
+		_, err := Open(src, dir)
+		var needs *NeedsNewerApp
+		if !errors.As(err, &needs) || needs.Version != tc.want {
+			t.Errorf("%s: expected a requirement for %s, got %v", tc.manifest, tc.want, err)
+		}
+	}
+}
+
 // Trust follows the signed bytes through discovery and is lost on modification.
 func TestSignature(t *testing.T) {
 	// This fork uses its own app updater. Official plugins still require
