@@ -44,6 +44,7 @@ $null = New-Item -ItemType Directory -Path $nsisConfig
 # configuration also adds the version shown in Explorer for the setup EXE.
 $previousEnvironment = @{
     NSISCONFDIR = $env:NSISCONFDIR
+    MYGO_INSPECTOR = $env:MYGO_INSPECTOR
     GOWORK = $env:GOWORK
     GOFLAGS = $env:GOFLAGS
     CGO_ENABLED = $env:CGO_ENABLED
@@ -61,6 +62,9 @@ try {
     )
     [IO.File]::WriteAllLines((Join-Path $nsisConfig 'nsisconf.nsh'), $metadata, [Text.Encoding]::ASCII)
     $env:NSISCONFDIR = $nsisConfig
+    # Match upstream release.yml. Keep the native UI hooks for cloudy-dev.
+    # MyGo still disables the interactive inspector in production.
+    $env:MYGO_INSPECTOR = '1'
     $env:GOWORK = 'off'
     $env:GOFLAGS = '-mod=readonly'
     $env:CGO_ENABLED = '0'
