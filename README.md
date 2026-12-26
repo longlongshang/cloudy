@@ -23,7 +23,7 @@
 
 ## 本分支说明 (feat/apple-music-lyrics)
 
-**基线版本** 已同步至上游 [nya-owo/cloudy](https://github.com/nya-owo/cloudy) **v1.5.2**，并包含 `upstream/main` 截至 [`8c9ee4a`](https://github.com/nya-owo/cloudy/commit/8c9ee4a) 的后续更新。
+**基线版本** 已同步至上游 [nya-owo/cloudy](https://github.com/nya-owo/cloudy) **v1.5.5**，并包含 `upstream/main` 截至 [`59f60a2`](https://github.com/nya-owo/cloudy/commit/59f60a2) 的后续更新。
 
 ### 核心改动
 
@@ -33,12 +33,12 @@
 
 ### 下载与使用
 
-前往 [本仓库 Releases](https://github.com/longlongshang/cloudy/releases) 查看已发布的歌词版，提供 Windows x64 便携版与安装包。本分支的稳定版在上游版本号末尾追加 `.1`，当前歌词版为 **1.5.2.1**。
+前往 [本仓库 Releases](https://github.com/longlongshang/cloudy/releases) 查看已发布的歌词版，提供 Windows x64 便携版与安装包。本分支的稳定版在上游版本号末尾追加 `.1`，当前歌词版为 **1.5.5.1**。
 
 - **便携版（ZIP）**：解压全部文件后直接运行 `Cloudy.exe`，保留同目录的字体和图标资源。
 - **安装包（EXE）**：运行安装程序，按向导完成安装后启动 Cloudy。
 
-上游主分支已将网易云音乐改为官方音源插件。首次使用可在「添加音源」页面安装，老用户升级后可按提示一键安装。本地音乐无需安装音源插件。
+本版随附上游签名的网易云音乐插件 **0.1.3**，首次使用时无需单独下载。播放本地音乐无需音源插件。
 
 应用从本仓库检查更新，入口在「设置 → 关于」顶部。标签与附件格式见 [歌词版发布流程](RELEASING.md#apple-music-歌词版)。
 

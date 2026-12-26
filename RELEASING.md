@@ -2,9 +2,9 @@
 
 ## Apple Music 歌词版
 
-Windows 歌词版从 `longlongshang/cloudy` 的 GitHub Releases 检查更新。同步上游主分支后，稳定版在上游版本号末尾追加一次 `.1`。例如，上游 `1.5.2` 对应歌词版 `1.5.2.1`。README 的基线保留上游版本号。
+Windows 歌词版从 `longlongshang/cloudy` 的 GitHub Releases 检查更新。同步上游主分支后，稳定版在上游版本号末尾追加一次 `.1`。例如，上游 `1.5.5` 对应歌词版 `1.5.5.1`。README 的基线保留上游版本号。
 
-将歌词版版本号写入 `mygo.json` 的 `version` 后，从对应提交打包。脚本会用该版本号生成 Windows 版本属性和附件名。
+将歌词版版本号写入 `mygo.json` 的 `version` 后，从对应提交打包。脚本会用该版本号生成 Windows 版本属性和附件名。为兼容旧版更新器，打包时需在本地保留上游 `v1.5.2` 的 Git 历史，脚本从中提取霞鹜文楷常规字重和许可文件，仅放入便携版 ZIP。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1 -OutputDir build/apple-lyrics-release
@@ -12,10 +12,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1 
 
 | 渠道 | `version` 示例 | Release Tag | GitHub 发布选项 |
 | --- | --- | --- | --- |
-| 稳定版 | `1.5.2.1` | `v1.5.2.1-apple-lyrics` | 正式发布 |
-| 预览版 | `1.5.5-preview.1` | `v1.5.5-preview.1-apple-lyrics` | 勾选 Pre-release 后发布 |
+| 稳定版 | `1.5.5.1` | `v1.5.5.1-apple-lyrics` | 正式发布 |
+| 预览版 | `1.6.0-preview.1` | `v1.6.0-preview.1-apple-lyrics` | 勾选 Pre-release 后发布 |
 
-更新器兼容已有的三段和四段数字版本。预览渠道同时接收较新的正式版。切回稳定渠道时，只提供 `1.4.6.1` 起已切换到歌词版更新源的构建。上传脚本生成的两个文件，保留原文件名：
+更新器兼容已有的三段和四段数字版本。预览渠道同时接收较新的正式版。切回稳定渠道时，只提供 `1.4.6.1` 起已切换到歌词版更新源的构建。从新版界面引擎回退到 `1.5.5` 之前的版本需要手动安装。上传脚本生成的两个文件，保留原文件名：
 
 - `cloudy-<version>-apple-lyrics-windows-amd64-portable.zip` 供应用内下载与安装，也可手动解压使用。
 - `cloudy-setup-<version>-apple-lyrics-amd64.exe` 供手动安装与覆盖更新。
