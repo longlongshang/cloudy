@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -36,6 +36,7 @@ type updateState struct {
 	checked     bool // a check finished
 	up          *releaseUpdate
 	err         string
+	byHand      bool // the release is one only its installer goes back to
 	downloading bool
 	got, total  int64
 	ready       bool // installed, waiting for the restart
@@ -58,24 +59,17 @@ func updateSources() []struct{ source, label string } {
 // updatePackageSources applies the listener's preference to the download.
 // The version and checksum always come from GitHub's API.
 func updatePackageSources(src string) []string {
-	switch {
-	case src == "github":
-		return []string{""}
-	case slices.Contains(updateMirrors, src):
-		return []string{src}
-	default:
-		return append([]string{""}, updateMirrors...)
+	f := feedOf(src)
+	if f.only {
+		return f.mirrors
 	}
+	return append([]string{""}, f.mirrors...)
 }
 
 // applyUpdateSource keeps plugin downloads on the selected mirrors. The
 // plugin installer tries GitHub itself before these fallback prefixes.
 func (a *app) applyUpdateSource() {
-	sources := updatePackageSources(a.settings.UpdateSource)
-	if sources[0] == "" {
-		sources = sources[1:]
-	}
-	plugin.SetMirrors(sources...)
+	plugin.SetMirrors(feedOf(a.settings.UpdateSource).mirrors...)
 }
 
 // checkForUpdates checks for updates as the listener asked, and shows what
@@ -105,7 +99,7 @@ func (a *app) startCheck(auto bool) {
 		return
 	}
 	u.checking, u.auto, u.err, u.ready = true, auto, "", false
-	u.up, u.checked = nil, false
+	u.up, u.checked, u.byHand = nil, false, false
 	if !auto {
 		u.open = true
 		a.redraw()
@@ -142,12 +136,14 @@ func (a *app) checkedUpdates(up *releaseUpdate, err error) {
 	if up != nil && up.Older && u.auto {
 		up = nil
 	}
-	u.checking, u.checked = false, true
+	u.checking, u.checked, u.byHand = false, true, false
 	a.settings.UpdateChecked = time.Now().Unix()
 	a.settings.save()
 	switch {
 	case err != nil:
-		u.up, u.err = nil, updateError(err)
+		u.up, u.err, u.byHand = nil, updateError(err), oldRelease(err)
+	case up != nil && up.Older && crossesEngineChange(appVersion(), up.Version):
+		u.up, u.err, u.byHand = up, oldReleaseMessage, true
 	case up == nil:
 		u.up, u.err = nil, ""
 	default:
@@ -172,7 +168,7 @@ func (a *app) checkedUpdates(up *releaseUpdate, err error) {
 // installUpdate downloads the update found, and installs it.
 func (a *app) installUpdate() {
 	u := &a.update
-	if u.up == nil || u.up.portable.URL == "" || u.checking || u.downloading || u.ready {
+	if u.up == nil || u.byHand || u.up.portable.URL == "" || u.checking || u.downloading || u.ready {
 		return
 	}
 	u.downloading, u.err, u.got, u.total = true, "", 0, 0
@@ -216,7 +212,29 @@ func updateError(err error) string {
 	if errors.Is(err, errUpdatesDisabled) {
 		return "此构建无法在应用内更新。请前往 GitHub 发布页下载。"
 	}
+	if oldRelease(err) {
+		return oldReleaseMessage
+	}
 	return "无法读取 GitHub 发布列表，请检查网络后重试。"
+}
+
+const oldReleaseMessage = "回到 1.5.4 或更早的稳定版需要手动下载安装包。"
+
+// ZIP releases have no MyGo manifest to flag the change of UI engine.
+func crossesEngineChange(from, to string) bool {
+	current, ok := parseUpdateVersion(from)
+	target, valid := parseUpdateVersion(to)
+	boundary := updateVersion{parts: [4]uint16{1, 5, 5}}
+	current.preview = 0
+	return ok && valid && current.compare(boundary) >= 0 && target.compare(boundary) < 0
+}
+
+// oldRelease reports whether err is of a release from before MyGo 1.0
+// (Cloudy 1.5.4 and earlier), found by a listener going back from a preview:
+// it lacks the signature this updater asks for (signature2), or on Linux the
+// manifest (manifestName), and only its installer goes back to it.
+func oldRelease(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), "has no signature2") || notFound(err))
 }
 
 // autoCheckUpdates looks for updates soon after launch, and then once a day,

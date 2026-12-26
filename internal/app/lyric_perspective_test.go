@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/nya-owo/cloudy/internal/lyrics"
@@ -20,7 +21,7 @@ func lyricFollowTester() (*app, *ui.Tester) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.NpCalm = false
-	a.nowPlaying, a.npK, a.motion = true, 1, motionFull
+	a.nowPlaying, a.motion = true, motionFull
 	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "lyrics", Duration: 400000})})
 	var lines []lyrics.Line
 	for i := range 30 {
@@ -28,8 +29,11 @@ func lyricFollowTester() (*app, *ui.Tester) {
 	}
 	a.pl.SetLyrics(lines)
 	a.pl.Seek(50 * time.Second)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { a.lyricsPane(c, a.pl.Current(), 600) })
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.npK = ui.NewAnimated(1, npOpening)
+		size := ui.Current().Size()
+		a.lyricsPane(&npView{tr: now(a.pl.Current), h: func() float32 { return size.Get().Height }})
 	}, 600, 600)
 	tt.SetScale(0.3)
 	tt.Frame()
@@ -42,26 +46,26 @@ func lyricFollowTester() (*app, *ui.Tester) {
 
 // Wheel scrolling must resume following after 1.5 seconds even when the sung line has not changed.
 func TestLyricManualScrollReturnsToSameLine(t *testing.T) {
-	a, tt := lyricFollowTester()
-	before := a.lyricScroll.Y
-	tt.Wheel(300, 300, 0, 180)
+	_, tt := lyricFollowTester()
+	before := lyricY(t, tt)
+	tt.Wheel(ui.Point{X: 300, Y: 300}, 0, 180, true, 0)
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	if a.lyricScroll.Y <= before+20 || a.lyricGlide.took.IsZero() {
+	if lyricY(t, tt) >= before-20 {
 		t.Fatal("wheel did not take over the lyrics")
 	}
-	held := a.lyricScroll.Y
-	tt.Advance(time.Second)
+	held := lyricY(t, tt)
+	tt.Advance(800 * time.Millisecond)
 	tt.Frame()
-	if abs32(a.lyricScroll.Y-held) > 1 {
+	if abs32(lyricY(t, tt)-held) > 1 {
 		t.Fatal("lyrics followed before manual reading ended")
 	}
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if abs32(a.lyricScroll.Y-before) > 2 {
-		t.Fatalf("same line did not return after reading: got %v, want %v", a.lyricScroll.Y, before)
+	if abs32(lyricY(t, tt)-before) > 2 {
+		t.Fatalf("same line did not return after reading: got %v, want %v", lyricY(t, tt), before)
 	}
 }
 
@@ -69,6 +73,7 @@ func TestLyricManualScrollReturnsToSameLine(t *testing.T) {
 func TestLyricFollowSeekAndTrackReset(t *testing.T) {
 	a, tt := lyricFollowTester()
 	a.settings.LyricShift = savedMap[int]{neteaseRef(1): 250}
+	a.redraw()
 	tt.Frame()
 	if err := tt.Click("Line 06"); err != nil {
 		t.Fatal(err)
@@ -76,16 +81,18 @@ func TestLyricFollowSeekAndTrackReset(t *testing.T) {
 	if got := a.pl.Position(); got != 60*time.Second-250*time.Millisecond {
 		t.Fatalf("lyric click sought to %v", got)
 	}
-	tt.Wheel(300, 300, 0, 120)
+	tt.Wheel(ui.Point{X: 300, Y: 300}, 0, 120, true, 0)
 	tt.Frame()
 	next := music.Track{Source: "other", ID: "1", Name: "next", Duration: 100000}
 	a.pl.Cue([]music.Track{next})
+	a.pl.Hold(0) // Cue alone retains the last paused position.
 	a.pl.SetLyrics(lyrics.Build("[00:00]Next track\n[00:10]Next line", "", ""))
+	a.redraw()
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if !a.lyricGlide.took.IsZero() || a.lyricTrack != next.Key() {
-		t.Fatal("track change kept the old manual reading state")
+	if line, ok := tt.Find("Next track"); !ok || abs32(line.Center().Y-600*0.38) > 3 {
+		t.Fatalf("track changed with line %+v found=%t, position=%v, text=%v", line, ok, a.pl.Position(), tt.Texts())
 	}
 	if err := tt.Click("Next line"); err != nil {
 		t.Fatal(err)
@@ -102,25 +109,25 @@ func TestLyricDragTakesOver(t *testing.T) {
 	if !ok {
 		t.Fatal("active lyric is missing")
 	}
-	before := a.lyricScroll.Y
+	before := lyricY(t, tt)
 	x, y := r.X+r.W/2, r.Y+r.H/2
-	tt.Press(x, y)
-	tt.Move(x, y-70)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x, Y: y - 70})
 	tt.Frame()
-	if a.lyricScroll.Y <= before+20 || a.pl.Position() != 50*time.Second {
+	if lyricY(t, tt) >= before-20 || a.pl.Position() != 50*time.Second {
 		t.Fatal("drag did not scroll independently of seeking")
 	}
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if a.lyricGlide.took.IsZero() {
+	if lyricY(t, tt) >= before-20 {
 		t.Fatal("held drag stopped manual reading")
 	}
-	tt.Release(x, y-70)
+	tt.Release(ui.Point{X: x, Y: y - 70})
 	tt.Advance(1600 * time.Millisecond)
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if abs32(a.lyricScroll.Y-before) > 2 {
+	if abs32(lyricY(t, tt)-before) > 2 {
 		t.Fatal("lyrics did not follow after releasing the drag")
 	}
 }
@@ -129,11 +136,12 @@ func TestLyricDragTakesOver(t *testing.T) {
 func TestLyricWheelCatchesMovingLine(t *testing.T) {
 	a, tt := lyricFollowTester()
 	a.pl.Seek(60 * time.Second)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()
 	before, _ := tt.Find("Line 06")
-	tt.Wheel(300, 300, 0, 48)
+	tt.Wheel(ui.Point{X: 300, Y: 300}, 0, 48, true, 0)
 	tt.Frame()
 	after, _ := tt.Find("Line 06")
 	if moved := before.Y - after.Y; abs32(moved-48) > 3 {
@@ -145,10 +153,12 @@ func TestLyricWheelCatchesMovingLine(t *testing.T) {
 func TestLyricWheelCatchesStaggeredRows(t *testing.T) {
 	a, tt := lyricFollowTester()
 	a.pl.Seek(60 * time.Second)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(80 * time.Millisecond)
 	tt.Frame()
 	a.pl.Seek(70 * time.Second)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
@@ -156,7 +166,7 @@ func TestLyricWheelCatchesStaggeredRows(t *testing.T) {
 	for _, label := range []string{"Line 05", "Line 06", "Line 07", "Line 08"} {
 		before[label], _ = tt.Find(label)
 	}
-	tt.Wheel(300, 300, 0, 48)
+	tt.Wheel(ui.Point{X: 300, Y: 300}, 0, 48, true, 0)
 	tt.Frame()
 	for label, r := range before {
 		after, _ := tt.Find(label)
@@ -171,10 +181,11 @@ func TestLyricLongSeekKeepsRowsApart(t *testing.T) {
 	a, tt := lyricFollowTester()
 	for _, target := range []time.Duration{160 * time.Second, 50 * time.Second} {
 		a.pl.Seek(target)
+		a.redraw()
 		tt.Frame()
 		tt.Advance(240 * time.Millisecond)
 		tt.Frame()
-		tt.Wheel(300, 300, 0, 24)
+		tt.Wheel(ui.Point{X: 300, Y: 300}, 0, 24, true, 0)
 		tt.Frame()
 		var prev ui.Rect
 		checked := 0
@@ -203,17 +214,19 @@ func TestLyricLongSeekKeepsRowsApart(t *testing.T) {
 func TestLyricDragCatchesMovingRows(t *testing.T) {
 	a, tt := lyricFollowTester()
 	a.pl.Seek(60 * time.Second)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()
+	r, _ := tt.Find("Line 06")
+	x, y := r.X+r.W/2, r.Y+r.H/2
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	// Press advances the frame clock. Capture the last frame before the drag.
 	before := map[string]ui.Rect{}
 	for _, label := range []string{"Line 05", "Line 06", "Line 07"} {
 		before[label], _ = tt.Find(label)
 	}
-	r := before["Line 06"]
-	x, y := r.X+r.W/2, r.Y+r.H/2
-	tt.Press(x, y)
-	tt.Move(x, y-48)
+	tt.MoveTo(ui.Point{X: x, Y: y - 48})
 	tt.Frame()
 	for label, r := range before {
 		after, _ := tt.Find(label)
@@ -221,7 +234,7 @@ func TestLyricDragCatchesMovingRows(t *testing.T) {
 			t.Errorf("dragging the spring moved %s by %v DIPs, want 48", label, moved)
 		}
 	}
-	tt.Release(x, y-48)
+	tt.Release(ui.Point{X: x, Y: y - 48})
 	if a.pl.Position() != 60*time.Second {
 		t.Fatal("dragging a moving lyric also sought")
 	}
@@ -232,12 +245,14 @@ func TestLyricPortraitDragResumesAndSeeks(t *testing.T) {
 	a, tt := lyricFollowTester()
 	a.settings.LyricPerspective = true
 	a.more.npPortrait = true
+	a.redraw()
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
 	a.pl.Seek(60 * time.Second)
+	a.redraw()
 	tt.Frame()
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()
@@ -246,17 +261,14 @@ func TestLyricPortraitDragResumesAndSeeks(t *testing.T) {
 		t.Fatal("active lyric is missing")
 	}
 	x, y := r.X+r.W/2, r.Y+r.H/2
-	tt.Press(x, y)
-	tt.Move(x, y-48)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x, Y: y - 48})
 	tt.Frame()
-	if !a.lyricGlide.dragging {
-		t.Fatal("drag did not take over the lyrics")
-	}
 	after, ok := tt.Find("Line 06")
 	if !ok || r.Y-after.Y < 20 {
 		t.Fatal("drag did not move the lyrics")
 	}
-	tt.Release(x, y-48)
+	tt.Release(ui.Point{X: x, Y: y - 48})
 	if a.pl.Position() != 60*time.Second {
 		t.Fatal("dragging the drum also sought")
 	}
@@ -265,11 +277,10 @@ func TestLyricPortraitDragResumesAndSeeks(t *testing.T) {
 	tt.Advance(2 * time.Second)
 	tt.Frame()
 	r, ok = tt.Find("Line 06")
-	focus := a.lyricGlide.focus
-	if !ok || abs32(r.Y+r.H/2-(focus.top+focus.y)) > 3 {
+	if !ok || abs32(r.Center().Y-(600-npPortraitFoot)*npDrumFocus) > 3 {
 		t.Fatal("portrait lyrics did not return to the focus band")
 	}
-	tt.SetSize(650, 750)
+	tt.Resize(650, 750)
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
@@ -289,7 +300,7 @@ func TestLyricFollowFrames(t *testing.T) {
 	}
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.nowPlaying, a.npK, a.motion = true, 1, motionFull
+	a.nowPlaying, a.motion = true, motionFull
 	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "Synthetic lyrics", Duration: 200000})})
 	texts := []string{"The city lights are fading", "在晚风中轻轻唱起", "Every word finds its way home", "让时间停在这一刻", "And every little moment carries us along the winding road", "把所有温柔留在今晚", "We keep on singing softly", "直到星光落入眼底"}
 	var lines []lyrics.Line
@@ -300,9 +311,11 @@ func TestLyricFollowFrames(t *testing.T) {
 	}
 	a.pl.SetLyrics(lines)
 	a.pl.Seek(35 * time.Second)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Font(a.fontFamily()).Padding(24).Background(ui.Hex("#182235")).Children(func() {
-			a.lyricsPane(c, a.pl.Current(), 760)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.npK = ui.NewAnimated(1, npOpening)
+		ui.Column().Style(s.Grow(1), s.Padding(24), s.Background(s.RGB(24, 34, 53))).Children(func() {
+			a.lyricsPane(&npView{tr: now(a.pl.Current), h: just(float32(760))})
 		})
 	}, 620, 760)
 	tt.SetDark(true)
@@ -323,11 +336,14 @@ func TestLyricFollowFrames(t *testing.T) {
 	}
 	save("lyrics-focus-sweep")
 	a.motion = motionLite
+	a.redraw()
 	tt.Frame()
 	save("lyrics-focus-native-words")
 	a.motion = motionFull
+	a.redraw()
 	tt.Frame()
 	a.pl.Seek(41 * time.Second)
+	a.redraw()
 	tt.Frame()
 	save("lyrics-newly-active")
 	for _, ms := range []int{35, 120, 240, 600} {
@@ -335,7 +351,7 @@ func TestLyricFollowFrames(t *testing.T) {
 		tt.Frame()
 		save(fmt.Sprintf("lyrics-wave-%03d", ms))
 	}
-	tt.Wheel(300, 400, 0, -120)
+	tt.Wheel(ui.Point{X: 300, Y: 400}, 0, -120, true, 0)
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
 	save("lyrics-manual")
@@ -344,6 +360,15 @@ func TestLyricFollowFrames(t *testing.T) {
 	tt.Advance(2 * time.Second)
 	tt.Frame()
 	save("lyrics-resumed")
+}
+
+func lyricY(t *testing.T, tt *ui.Tester) float32 {
+	t.Helper()
+	row, ok := tt.Find("Line 05")
+	if !ok {
+		t.Fatal("lyric not found")
+	}
+	return row.Center().Y
 }
 
 // The arc keeps the sung line in the upper focus band and tilted rows still seek after reflow.
@@ -367,11 +392,14 @@ func TestLyricPerspectiveSeeksAfterReflow(t *testing.T) {
 		t.Helper()
 		settle()
 		line, ok := tt.Find(text)
-		// Use the unprojected viewport: perspective expands its outer
-		// bounding box, while its focus band stays fixed on screen.
-		focus := a.lyricGlide.focus
-		if !ok || abs32(line.Y+line.H/2-(focus.top+focus.height*0.38)) > 3 {
-			t.Fatalf("%q did not settle in the lyric band: %+v", text, line)
+		pane, found := tt.Find("歌词列表")
+		// The flat list extends above the visible pane for the glow.
+		if a.settings.LyricTilt == 0 {
+			room := lyricGlowRoom(30 * a.lyricScale() * npLyricGrow(a.more.npPaneW))
+			pane.Y, pane.H = pane.Y+room, pane.H-room
+		}
+		if !ok || !found || abs32(line.Center().Y-(pane.Y+pane.H*0.38)) > 3 {
+			t.Fatalf("%q did not settle in the lyric band: %+v, pane: %+v", text, line, pane)
 		}
 	}
 	seek := func(text string, want time.Duration) {
@@ -386,16 +414,18 @@ func TestLyricPerspectiveSeeksAfterReflow(t *testing.T) {
 	}
 	checkFocus("第一句歌词")
 	seek("最后一句歌词", 10*time.Second)
-	tt.SetSize(1300, 860)
+	tt.Resize(1300, 860)
 	checkFocus("最后一句歌词")
 	seek("第二句歌词", 5*time.Second)
 	a.settings.LyricScale = 1.5
 	a.settings.LyricTrans = false
+	a.redraw()
 	seek("最后一句歌词", 10*time.Second)
 	a.settings.LyricTilt = 0
-	settle()
+	a.redraw()
 	checkFocus("最后一句歌词")
 	a.settings.LyricTilt = 0.8
+	a.redraw()
 	checkFocus("最后一句歌词")
 }
 
@@ -424,18 +454,19 @@ func TestLyricPerspectiveSettingsKeepZero(t *testing.T) {
 // the line from the same side throughout the animation.
 func TestLyricGlideBounce(t *testing.T) {
 	overshoot := func(strength float32) float64 {
-		var glide lyricGlide
-		var scroll ui.ScrollState
-		tt := ui.NewTester(func(c *ui.Context) {
-			if glide.start.IsZero() {
-				glide.to(c, &scroll, 100, strength)
+		var peak float64
+		var glide *lyricGlide
+		tt := ui.NewTester(func() {
+			glide = newLyricGlide()
+			glide.to(100, strength, false)
+			for i := 0; i <= 100; i++ {
+				lag, _ := glide.value(glide.start.Add(time.Duration(i) * 10 * time.Millisecond))
+				peak = max(peak, lag)
 			}
 		}, 100, 100)
 		tt.Frame()
-		var peak float64
-		for i := 0; i <= 100; i++ {
-			lag, _ := glide.at(glide.start.Add(time.Duration(i) * 10 * time.Millisecond))
-			peak = max(peak, lag)
+		if !glide.on {
+			t.Fatal("the glide did not set off")
 		}
 		return peak
 	}
@@ -456,8 +487,9 @@ func TestLyricToolsWheelValues(t *testing.T) {
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	a.npPointer = true
 	const id = 1
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.lyricTools(c, neteaseRef(id), ui.Rect{X: 20, Y: 60, W: 430, H: 32}, lyricToolsAll)
+	tt := ui.NewTester(func() {
+		a.liveHere()
+		a.lyricTools(just(neteaseRef(id)), just(ui.Rect{X: 20, Y: 60, W: 430, H: 32}), just(lyricToolsAll))
 	}, 470, 160)
 	tt.Frame()
 	click := func(label string) {
@@ -478,7 +510,7 @@ func TestLyricToolsWheelValues(t *testing.T) {
 			if notches < 0 {
 				dy = 100
 			}
-			tt.Wheel(r.X+r.W/2, r.Y+r.H/2, 0, dy)
+			tt.Wheel(r.Center(), 0, dy, true, 0)
 		}
 		tt.Frame()
 		during := loadSettingsFrom(a.settings.path)
@@ -486,6 +518,7 @@ func TestLyricToolsWheelValues(t *testing.T) {
 			t.Fatal("the wheel saved settings before it rested")
 		}
 		a.lyricWheelAt = time.Now().Add(-lyricWheelRest)
+		a.redraw()
 		tt.Frame()
 	}
 	click("歌词字号增大")

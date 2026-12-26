@@ -176,7 +176,7 @@ func TestForkUpdateOnlyReplacesPackagedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	work := t.TempDir()
-	makeZip := func(name string, bad bool) string {
+	makeZip := func(name string, bad, fonts bool) string {
 		t.Helper()
 		file := filepath.Join(work, name)
 		out, err := os.Create(file)
@@ -184,9 +184,13 @@ func TestForkUpdateOnlyReplacesPackagedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		archive := zip.NewWriter(out)
-		for path, value := range map[string]string{
-			"Cloudy.exe": "new app", "icon.png": "icon", `fonts\LXGWWenKai-Regular.ttf`: "font", "LICENSE": "license",
-		} {
+		files := map[string]string{
+			"Cloudy.exe": "new app", "icon.png": "icon", "LICENSE": "license",
+		}
+		if fonts {
+			files[`fonts\LXGWWenKai-Regular.ttf`] = "font"
+		}
+		for path, value := range files {
 			w, err := archive.Create(path)
 			if err != nil {
 				t.Fatal(err)
@@ -208,11 +212,20 @@ func TestForkUpdateOnlyReplacesPackagedFiles(t *testing.T) {
 		}
 		return file
 	}
-	if err := extractReleaseArchive(makeZip("bad.zip", true), t.TempDir()); err == nil {
+	if err := extractReleaseArchive(makeZip("bad.zip", true, false), t.TempDir()); err == nil {
 		t.Fatal("accepted a path outside the payload")
 	}
 	stage := t.TempDir()
-	if err := extractReleaseArchive(makeZip("good.zip", false), stage); err != nil {
+	if err := extractReleaseArchive(makeZip("good.zip", false, true), stage); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceReleaseFiles(stage, exe); err != nil {
+		t.Fatal(err)
+	}
+	// A new archive without fonts must also install over an older one
+	// without deleting either the bundled font or the listener's font.
+	stage = t.TempDir()
+	if err := extractReleaseArchive(makeZip("on-demand.zip", false, false), stage); err != nil {
 		t.Fatal(err)
 	}
 	if err := replaceReleaseFiles(stage, exe); err != nil {

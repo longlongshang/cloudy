@@ -90,8 +90,8 @@ func extractReleaseArchive(archive, stage string) error {
 			return err
 		}
 	}
-	if !seen["cloudy.exe"] || !seen["icon.png"] || !seen["fonts/lxgwwenkai-regular.ttf"] {
-		return errors.New("更新包缺少 Cloudy.exe、图标或字体")
+	if !seen["cloudy.exe"] || !seen["icon.png"] {
+		return errors.New("更新包缺少 Cloudy.exe 或图标")
 	}
 	return nil
 }
@@ -126,28 +126,32 @@ func extractReleaseFile(entry *zip.File, path string) error {
 func replaceReleaseFiles(stage, exe string) (err error) {
 	dir := filepath.Dir(exe)
 	fonts := filepath.Join(dir, "fonts")
+	// Since 1.5.5 the fonts can be downloaded on demand. ZIPs for
+	// older updaters can still include them alongside the icon.
 	entries, err := os.ReadDir(filepath.Join(stage, "fonts"))
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if stat, err := os.Lstat(fonts); err == nil {
-		if !stat.IsDir() || stat.Mode()&os.ModeSymlink != 0 {
-			return errors.New("安装目录中的 fonts 不是普通文件夹")
-		}
-		if real, err := filepath.EvalSymlinks(fonts); err != nil || !strings.EqualFold(real, fonts) {
-			return errors.New("安装目录中的 fonts 不在当前程序目录中")
-		}
-	} else if errors.Is(err, fs.ErrNotExist) {
-		if err := os.Mkdir(fonts, 0o755); err != nil {
+	if len(entries) != 0 {
+		if stat, err := os.Lstat(fonts); err == nil {
+			if !stat.IsDir() || stat.Mode()&os.ModeSymlink != 0 {
+				return errors.New("安装目录中的 fonts 不是普通文件夹")
+			}
+			if real, err := filepath.EvalSymlinks(fonts); err != nil || !strings.EqualFold(real, fonts) {
+				return errors.New("安装目录中的 fonts 不在当前程序目录中")
+			}
+		} else if errors.Is(err, fs.ErrNotExist) {
+			if err := os.Mkdir(fonts, 0o755); err != nil {
+				return err
+			}
+			defer func() {
+				if err != nil {
+					_ = os.Remove(fonts) // Only if the directory we created is empty.
+				}
+			}()
+		} else {
 			return err
 		}
-		defer func() {
-			if err != nil {
-				_ = os.Remove(fonts) // Only if the directory we created is empty.
-			}
-		}()
-	} else {
-		return err
 	}
 	paths := []string{"icon.png", "LICENSE"}
 	for _, entry := range entries {

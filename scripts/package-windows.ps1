@@ -87,7 +87,20 @@ try {
 
     $zipPath = Join-Path $scratch $zipName
     $setupPath = Join-Path $scratch $setupName
-    $payload = @($app, (Join-Path $platform 'fonts'), (Join-Path $platform 'icon.png'), (Join-Path $source 'LICENSE'))
+    # The 1.5.2.1 updater requires the regular font in a portable ZIP.
+    # Keep the original font and its license there only. The new installer
+    # gets fonts on demand, just like upstream.
+    $fontArchive = Join-Path $scratch 'legacy-fonts.zip'
+    $fonts = Join-Path $scratch 'fonts'
+    $fontTree = '8a22621fd4e71203e12767d70159a2dd76055ad3:resources/fonts'
+    git -C $source archive --format=zip "--output=$fontArchive" $fontTree LXGWWenKai-Regular.ttf OFL.txt
+    if ($LASTEXITCODE -ne 0) { throw 'Fetch the upstream v1.5.2 history for the portable font and its license.' }
+    Expand-Archive -LiteralPath $fontArchive -DestinationPath $fonts
+    $fontHash = (Get-FileHash -LiteralPath (Join-Path $fonts 'LXGWWenKai-Regular.ttf') -Algorithm SHA256).Hash
+    if ($fontHash -ne '2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b') {
+        throw 'Unexpected portable font checksum.'
+    }
+    $payload = @($app, $fonts, (Join-Path $source 'resources/icon.png'), (Join-Path $source 'LICENSE'))
     Compress-Archive -LiteralPath $payload -DestinationPath $zipPath -CompressionLevel Optimal
     Copy-Item -LiteralPath $installer -Destination $setupPath
     $null = New-Item -ItemType Directory -Path $output -Force

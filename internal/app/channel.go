@@ -56,6 +56,10 @@ func isPreview(version string) bool {
 	return ok && v.preview != 0
 }
 
+// isRelease reports whether version is out of the previews: a release, or a
+// test build of one. A development build has no version.
+func isRelease(version string) bool { return version != "" && !isPreview(version) }
+
 // releaseTag is the tag of the release on GitHub of version.
 func releaseTag(version string) string {
 	if _, ok := parseUpdateVersion(version); !ok {
@@ -121,17 +125,19 @@ func (a *app) channelRow(k *settingsKit) {
 	if !previewsHere {
 		return
 	}
-	k.row("发布渠道", "切换后点「检查更新」，就会更新到那个渠道的版本；从预览版也可以回到稳定版", func() {
+	k.row("发布渠道", "切换后点「检查更新」，就会更新到那个渠道的版本；回到 1.5.4 或更早的稳定版要重新下载安装", func() {
 		channels := updateChannels()
-		labels, tips, chosen := make([]string, len(channels)), make([]string, len(channels)), 0
+		labels, tips := make([]string, len(channels)), make([]string, len(channels))
 		for i, ch := range channels {
 			labels[i], tips[i] = ch.label, ch.about
-			if ch.channel == a.settings.UpdateChannel {
-				chosen = i
+		}
+		k.pickWithTips("update-channel", func() int {
+			for i, ch := range channels {
+				if ch.channel == a.settings.UpdateChannel {
+					return i
+				}
 			}
-		}
-		if k.pickTips("update-channel", &chosen, tips, labels...) {
-			a.setUpdateChannel(channels[chosen].channel)
-		}
+			return 0
+		}, tips, func(i int) { a.setUpdateChannel(channels[i].channel) }, labels...)
 	})
 }

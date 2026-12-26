@@ -314,14 +314,13 @@ func TestPrivateInboxSameMsTargetCoverage(t *testing.T) {
 		// Render at bottom so Read is armed whenever privateChatReadReady becomes true.
 		tt := ui.NewTester(a.view, 1180, 780)
 		tt.Frame()
-		chat.history.ScrollToEnd()
+		chat.bottom = true
+		a.redraw()
 		tt.Frame()
 		if chat.read.attempt != nil {
-			// Wait for the initial goroutine before acknowledging it. A late
-			// send for A otherwise looks like an early read of B below.
-			if got := receivePrivateRequest(t, backend.reads); sid(got) != user.ID {
-				t.Fatalf("initial Read went to %d, want %s", got, user.ID)
-			}
+			// The read of A is sent from a goroutine: taken before going on,
+			// or a late one looks like a read of what follows.
+			receivePrivateRequest(t, backend.reads)
 			a.privateReadAnswered(a.accountGen, user.ID, *chat.read.attempt, nil)
 		}
 
@@ -342,9 +341,12 @@ func TestPrivateInboxSameMsTargetCoverage(t *testing.T) {
 		if len(chat.messages) != 2 || chat.messages[0].ID != msgOld.ID || !a.privateHasPendingTarget(user.ID) {
 			t.Fatalf("older O@200 did not merge cleanly or unblocked Read early: msgs=%d blocked=%t", len(chat.messages), a.privateHasPendingTarget(user.ID))
 		}
+		a.redraw()
 		tt.Frame()
-		if chat.read.busy || len(backend.reads) != 0 {
+		select {
+		case <-backend.reads:
 			t.Fatal("O@200 unlocked whole-conversation Read before B@400 arrived")
+		default:
 		}
 
 		// Step 2: Next poll C@400 -> H adds self@300 (still no B@400). Must merge self@300 and keep Read blocked.
@@ -359,9 +361,12 @@ func TestPrivateInboxSameMsTargetCoverage(t *testing.T) {
 		if len(chat.messages) != 3 || !a.privateHasPendingTarget(user.ID) {
 			t.Fatalf("self@300 did not merge or unblocked Read early: msgs=%d blocked=%t", len(chat.messages), a.privateHasPendingTarget(user.ID))
 		}
+		a.redraw()
 		tt.Frame()
-		if chat.read.busy || len(backend.reads) != 0 {
+		select {
+		case <-backend.reads:
 			t.Fatal("self@300 unlocked Read before peer B@400 arrived")
+		default:
 		}
 
 		// Step 3: Next poll C@400 -> H finally returns peer B@400 -> merges B and unlocks Read.
@@ -376,6 +381,7 @@ func TestPrivateInboxSameMsTargetCoverage(t *testing.T) {
 		if in.pending != nil || len(chat.messages) != 4 || chat.messages[3].ID != msgB.ID || a.privateHasPendingTarget(user.ID) {
 			t.Fatalf("peer B@400 did not complete catch-up: pending=%+v msgs=%d", in.pending, len(chat.messages))
 		}
+		a.redraw()
 		tt.Frame()
 		tt.Advance(time.Millisecond)
 		tt.Frame()

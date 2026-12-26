@@ -32,7 +32,7 @@ var (
 	firstForkUpdateVersion = updateVersion{parts: [4]uint16{1, 4, 6, 1}}
 	updateVersionPattern   = regexp.MustCompile(`^([0-9]{1,5}(?:\.[0-9]{1,5}){2,3})(?:-preview\.([1-9][0-9]*))?$`)
 	assetRevisionPattern   = regexp.MustCompile(`^-r([0-9]+)$`)
-	githubUpdateClient     = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	githubUpdateClient     = &http.Client{Transport: updateClient.Transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if req.URL.Scheme != "https" || len(via) >= 10 ||
 			via[0].URL.Host == "api.github.com" && req.URL.Host != "api.github.com" {
 			return errors.New("unexpected update redirect")
@@ -248,18 +248,11 @@ func fetchReleaseArchive(ctx context.Context, client *http.Client, url string, s
 	if progress != nil {
 		progress(0, size)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	body, err := updateGetWith(ctx, client, url)
 	if err != nil {
 		return err
 	}
-	res, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("下载更新包：%s", res.Status)
-	}
+	defer body.Close()
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -273,7 +266,7 @@ func fetchReleaseArchive(ctx context.Context, client *http.Client, url string, s
 	}()
 	hash := sha256.New()
 	w := &releaseProgress{Writer: io.MultiWriter(f, hash), size: size, report: progress}
-	got, err := io.Copy(w, io.LimitReader(res.Body, size+1))
+	got, err := io.Copy(w, io.LimitReader(body, size+1))
 	if err != nil {
 		return err
 	}
